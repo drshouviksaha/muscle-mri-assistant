@@ -1,0 +1,3800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Muscle MRI Dx">
+<title>Muscle MRI Diagnostic Assistant</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { 
+    font-family: Georgia, 'Times New Roman', serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+  #root { min-height: 100vh; }
+  /* Mobile responsive overrides */
+  @media (max-width: 768px) {
+    #root > div > div:nth-child(2) {
+      grid-template-columns: 1fr !important;
+      padding: 8px 10px 30px !important;
+    }
+  }
+  /* Smooth scrolling */
+  html { scroll-behavior: smooth; }
+  /* Touch targets */
+  button { min-height: 32px; }
+  select { min-height: 32px; }
+  input { min-height: 32px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useMemo, useCallback } = React;
+
+
+// ─── Disease Database ───────────────────────────────────────────────────────
+// Each disease has: name, gene, category, muscles (with involvement level), distinguishing features, references
+const DISEASES = [
+  {
+    id: "dmd",
+    name: "Duchenne Muscular Dystrophy",
+    gene: "DMD (Dystrophin)",
+    category: "hereditary",
+    subtype: "Dystrophinopathy",
+    inheritance: "X-linked",
+    ageRange: [1, 10], agePeak: 4, ageLabel: "Early childhood (1–10y)",
+    sexBias: "male_only", sexNote: "X-linked; ~2.5–20% of female carriers symptomatic (asymmetric, milder pattern)",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement with pseudohypertrophy; STIR oedema may be seen in soleus",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: "cardiomyopathy", respiratory: "late", contractures: "ankles", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      // Thigh
+      "adductor_magnus": "early", "adductor_longus": "uncommon",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "biceps_femoris_lh": "common", "biceps_femoris_sh": "common",
+      "semimembranosus": "uncommon", "semitendinosus": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      // Leg
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common",
+      "soleus": "common", "peronei": "common", "tibialis_posterior": "uncommon",
+      // Pelvis
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+      // Trunk
+      "paraspinal": "common",
+      // Arms
+      "triceps": "common", "biceps_brachii": "common",
+    },
+    distinguishing: [
+      "Soleus & Obturator externus less involved than in Dysferlinopathy",
+      "Gracilis, Sartorius & Posterior tibial typically NOT involved",
+      "Early involvement of adductors",
+    ],
+    refs: [1, 4],
+  },
+  {
+    id: "becker",
+    name: "Becker Muscular Dystrophy",
+    gene: "DMD (Dystrophin)",
+    category: "hereditary",
+    subtype: "Dystrophinopathy",
+    inheritance: "X-linked",
+    ageRange: [5, 40], agePeak: 12, ageLabel: "Childhood–young adult (5–40y)",
+    sexBias: "male_only", sexNote: "X-linked; symptomatic female carriers described (milder, asymmetric)",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; pseudohypertrophy; later onset than DMD",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: "cardiomyopathy", respiratory: "late", contractures: "ankles", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "uncommon",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "biceps_femoris_lh": "common", "biceps_femoris_sh": "common",
+      "semimembranosus": "uncommon", "semitendinosus": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common",
+      "soleus": "common", "peronei": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Similar pattern to DMD but milder and later onset",
+      "Soleus & Obturator externus less involved than Dysferlinopathy",
+    ],
+    refs: [1, 4],
+  },
+  {
+    id: "calpain",
+    name: "LGMD R1 (Calpainopathy)",
+    gene: "CAPN3",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [5, 30], agePeak: 17, ageLabel: "Childhood–young adult (5–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; central muscle sparing in severe disease (pseudocollagen sign)",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: "late", contractures: "ankles+spine", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "semimembranosus": "common", "semitendinosus": "uncommon",
+      "vastus_intermedius": "common", "vastus_lateralis": "uncommon", "vastus_medialis": "common",
+      "sartorius": "uncommon", "gracilis": "common",
+      "gastrocnemius_med": "common", "soleus": "common",
+      "tibialis_posterior": "uncommon",
+      "gluteus_medius": "common", "gluteus_minimus": "common",
+      "paraspinal": "common",
+      "latissimus_dorsi": "common", "serratus_anterior": "common", "subscapularis": "common",
+    },
+    distinguishing: [
+      "Similar to FKRP but Obturator externus & internus LESS involved than FKRP",
+      "Gluteus minimus > Other glutei",
+      "Soleus & Medial gastrocnemius involved; Anterior leg spared",
+      "Severe disease: Anterior thigh; Central muscle spared (Null mutations)",
+    ],
+    refs: [5, 10],
+  },
+  {
+    id: "dysf",
+    name: "LGMD R2 (Dysferlinopathy)",
+    gene: "DYSF",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [11, 40], agePeak: 21, ageLabel: "Adolescent–young adult (11–40y)",
+    sexBias: "male_slight", sexNote: "M:F ratio ~2:1 in most cohorts",
+    signalPattern: ["edema_to_fat"], signalNote: "Early STIR muscle oedema preceding T1 fatty replacement; STIR hyperintense in thighs and calves",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "semimembranosus": "common", "semitendinosus": "uncommon",
+      "biceps_femoris_lh": "common", "biceps_femoris_sh": "uncommon",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon", "rectus_femoris": "uncommon",
+      "gastrocnemius_med": "common", "tibialis_posterior": "uncommon",
+      "gluteus_minimus": "common",
+      "forearm_flexors": "common",
+    },
+    distinguishing: [
+      "Posterior leg & thigh involved",
+      "STIR hyperintense early",
+      "Similar to ANO5 (LGMD R12) but Adductor magnus LESS involved than ANO5",
+      "Anterior tibial MORE involved than ANO5",
+      "Soleus & Obturator externus MORE involved than Dystrophinopathy",
+      "Consistent MRI features across patients",
+    ],
+    refs: [10, 12, 13],
+  },
+  {
+    id: "sarc",
+    name: "LGMD R3-R6 (Sarcoglycanopathies)",
+    gene: "SGCA/SGCB/SGCG/SGCD",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [1, 20], agePeak: 8, ageLabel: "Childhood (1–20y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement proximal; distal limb muscles characteristically spared",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: "cardiomyopathy", respiratory: "late", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "early",
+      "vastus_intermedius": "common", "vastus_lateralis": "uncommon", "vastus_medialis": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      "gluteus_maximus": "early", "gluteus_medius": "early", "gluteus_minimus": "early",
+    },
+    distinguishing: [
+      "No fat replacement in distal limb muscles",
+      "Early & common glutei involvement (Maximus, Medius & Minimus)",
+      "Quadriceps: Proximal > Distal",
+      "Gracilis, Sartorius & Posterior tibial NOT involved",
+      "Consistent MRI features (SGCG)",
+    ],
+    refs: [3, 12],
+  },
+  {
+    id: "fkrp",
+    name: "LGMD R9 (FKRP)",
+    gene: "FKRP",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [1, 40], agePeak: 18, ageLabel: "Variable (1–40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; concentric pattern around femur",
+    clinicalFeatures: { ckLevel: "high", cardiac: "cardiomyopathy", respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_intermedius": "common",
+      "biceps_femoris_lh": "common", "biceps_femoris_sh": "common",
+      "semimembranosus": "common", "semitendinosus": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      "gastrocnemius_med": "common", "soleus": "common",
+      "gluteus_maximus": "common",
+    },
+    distinguishing: [
+      "Similar to CAPN3 but Obturator externus & internus MORE involved than CAPN3",
+      "Gluteus maximus > Other glutei & more distal LE",
+      "Vastus intermedius (Concentric around femur)",
+      "Rectus femoris spared",
+    ],
+    refs: [10],
+  },
+  {
+    id: "ano5",
+    name: "LGMD R12 (Anoctaminopathy)",
+    gene: "ANO5",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [20, 55], agePeak: 34, ageLabel: "Adult (20–55y)",
+    sexBias: "male_predominant", sexNote: "~75% of patients are male; females tend to have milder disease",
+    signalPattern: ["edema_to_fat"], signalNote: "Early STIR muscle oedema (medial gastrocnemius); progresses to T1 fatty replacement; asymmetric",
+    clinicalFeatures: { ckLevel: "high", cardiac: "cardiomyopathy", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "semitendinosus": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      "biceps_femoris_lh": "uncommon",
+      "gastrocnemius_med": "common",
+    },
+    distinguishing: [
+      "Asymmetric",
+      "Similar to Dysferlin but Adductor magnus MORE involved",
+      "Anterior tibial LESS involved than Dysferlin",
+      "STIR hyperintensity early: Medial gastrocnemius most common",
+      "Short head of biceps spared",
+      "Vasti patchy",
+    ],
+    refs: [10],
+  },
+  {
+    id: "dnajb6",
+    name: "LGMD D1 (DNAJB6)",
+    gene: "DNAJB6",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AD",
+    ageRange: [20, 60], agePeak: 35, ageLabel: "Adult (20–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common", "semimembranosus": "common", "biceps_femoris_lh": "common",
+      "soleus": "common",
+      "gluteus_maximus": "common",
+    },
+    distinguishing: [
+      "Gluteus maximus > Other glutei",
+      "Rectus femoris spared",
+      "Anterior muscles spared in leg",
+    ],
+    refs: [10],
+  },
+  {
+    id: "tnpo3",
+    name: "LGMD D2 (TNPO3)",
+    gene: "TNPO3",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AD",
+    ageRange: [10, 40], agePeak: 25, ageLabel: "Adolescent–adult (10–40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "sartorius": "common",
+      "vastus_lateralis": "common", "semitendinosus": "common",
+      "soleus": "common", "gastrocnemius_med": "common", "gastrocnemius_lat": "common",
+      "peronei": "common", "tibialis_anterior": "common",
+      "gluteus_maximus": "common",
+    },
+    distinguishing: [
+      "Sartorius & Posterior leg (Diffuse) involved",
+      "Gluteus maximus > Other glutei",
+    ],
+    refs: [10],
+  },
+  {
+    id: "pomt1",
+    name: "LGMD R11 (POMT1)",
+    gene: "POMT1",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [1, 25], agePeak: 5, ageLabel: "Early childhood–adolescent (1–25y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common",
+      "semimembranosus": "common", "semitendinosus": "common",
+      "gluteus_maximus": "common",
+    },
+    distinguishing: [
+      "Gluteus maximus > Other glutei",
+      "Tibial anterior & posterior spared",
+    ],
+    refs: [10],
+  },
+  {
+    id: "tcap",
+    name: "LGMD R4 (Telethoninopathy)",
+    gene: "TCAP",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [5, 25], agePeak: 15, ageLabel: "Childhood–adolescent (5–25y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "gracilis": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common", "gluteus_minimus": "common",
+      "rectus_femoris": "common", "tibialis_posterior": "common",
+    },
+    distinguishing: [
+      "Glutei diffusely involved",
+      "Gracilis involved",
+      "Rectus femoris & Posterior tibial involved",
+    ],
+    refs: [10],
+  },
+  {
+    id: "trim32",
+    name: "LGMD R8 (TRIM32)",
+    gene: "TRIM32",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [5, 30], agePeak: 15, ageLabel: "Childhood–young adult (5–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "gluteus_maximus": "common", "gluteus_medius": "common", "gluteus_minimus": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common", "semitendinosus": "common",
+      "gastrocnemius_med": "common", "soleus": "common",
+    },
+    distinguishing: [
+      "Glutei diffusely involved",
+      "Posterior leg, diffuse involvement",
+    ],
+    refs: [10],
+  },
+  {
+    id: "hnrnpdl",
+    name: "LGMD D3 (HNRNPDL)",
+    gene: "HNRNPDL",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AD",
+    ageRange: [15, 50], agePeak: 30, ageLabel: "Young adult–adult (15–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+    },
+    distinguishing: [
+      "Glutei NOT involved",
+      "Anterior thigh involved, except Rectus femoris",
+    ],
+    refs: [10],
+  },
+  {
+    id: "gmppb",
+    name: "LGMD R19 (GMPPB)",
+    gene: "GMPPB",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [1, 30], agePeak: 10, ageLabel: "Childhood–young adult (1–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "tibialis_posterior": "common",
+    },
+    distinguishing: [
+      "Glutei NOT involved",
+      "Posterior tibial involved",
+    ],
+    refs: [10],
+  },
+  {
+    id: "fsh",
+    name: "Facioscapulohumeral MD",
+    gene: "DUX4",
+    category: "hereditary",
+    subtype: "FSHD",
+    inheritance: "AD",
+    ageRange: [5, 40], agePeak: 17, ageLabel: "Adolescent–adult (5–40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution; females may show milder phenotype",
+    signalPattern: ["patchy_fat"], signalNote: "Patchy/inhomogeneous T1 fatty replacement with pockets of fat; STIR signal may be present",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "facial+scapular+proximal" },
+    muscles: {
+      "biceps_femoris_lh": "common", "biceps_femoris_sh": "common",
+      "semimembranosus": "common", "semitendinosus": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "tibialis_anterior": "common", "soleus": "common", "gastrocnemius_med": "common",
+      "paraspinal": "common",
+      "trapezius": "common", "serratus_anterior": "common",
+      "latissimus_dorsi": "common", "pectoralis_major": "common", "rhomboid": "common",
+    },
+    distinguishing: [
+      "Asymmetric",
+      "Consistent MRI features across patients",
+      "Inhomogeneous, patchy distribution with pockets of fat",
+      "STIR signal present",
+    ],
+    refs: [12],
+  },
+  {
+    id: "myotilin",
+    name: "LGMD R5/MFM3 (Myotilin/Filamin/MYH7)",
+    gene: "MYOT/FLNC/MYH7",
+    category: "hereditary",
+    subtype: "MFM / LGMD",
+    inheritance: "AD",
+    ageRange: [30, 70], agePeak: 50, ageLabel: "Adult–late adult (30–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "semimembranosus": "common", "biceps_femoris_lh": "common",
+      "rectus_femoris": "uncommon", "semitendinosus": "uncommon",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      "soleus": "common", "gastrocnemius_med": "common", "tibialis_anterior": "common",
+      "peronei": "uncommon", "tibialis_posterior": "uncommon",
+      "gluteus_medius": "common", "gluteus_minimus": "common",
+      "rhomboid": "common", "paraspinal": "common",
+    },
+    distinguishing: [
+      "Rhomboid and Erector spinae involvement in trunk",
+    ],
+    refs: [2],
+  },
+  {
+    id: "desmin",
+    name: "MFM1/MFM2 (Desmin/αB-Crystallin)",
+    gene: "DES/CRYAB",
+    category: "hereditary",
+    subtype: "MFM",
+    inheritance: "AD/AR",
+    ageRange: [15, 50], agePeak: 30, ageLabel: "Young adult–adult (15–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; posterior atrophy",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy+arrhythmia", respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "semitendinosus": "common", "gracilis": "common", "sartorius": "common",
+      "gluteus_maximus": "common",
+      "peronei": "common",
+    },
+    distinguishing: [
+      "Gracilis involvement is characteristic",
+      "Semitendinosus, Gracilis, Sartorius involvement",
+      "Peronei and posterior atrophy in legs",
+    ],
+    refs: [2],
+  },
+  {
+    id: "col6",
+    name: "Collagen VI Myopathy (Bethlem/Ullrich)",
+    gene: "COL6A1/COL6A2/COL6A3",
+    category: "hereditary",
+    subtype: "Congenital / LGMD",
+    inheritance: "AD/AR",
+    ageRange: [0, 30], agePeak: 5, ageLabel: "Congenital–young adult (0–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["peripheral_fat"], signalNote: "Peripheral fat with central sparing (sandwich sign/target sign/tigroid pattern); rim between soleus & gastrocnemius",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: "late", contractures: "early", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "gastrocnemius_med": "common",
+      "paraspinal": "common",
+      "triceps": "common", "subscapularis": "common",
+    },
+    distinguishing: [
+      "Signal at muscle periphery (Tigroid pattern)",
+      "Rim between Soleus & Gastrocnemius",
+      "Subfascial involvement pattern",
+      "Central muscle relatively spared",
+    ],
+    refs: [2],
+  },
+  {
+    id: "laminac",
+    name: "LGMD D4 / EDMD2 (Lamin A/C)",
+    gene: "LMNA",
+    category: "hereditary",
+    subtype: "LGMD / EDMD",
+    inheritance: "AD",
+    ageRange: [5, 60], agePeak: 35, ageLabel: "Variable (5–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; rectus femoris hypertrophic",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "conduction_defect+cardiomyopathy", respiratory: null, contractures: "elbows+spine", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "biceps_femoris_lh": "common", "biceps_femoris_sh": "common",
+      "semimembranosus": "common", "semitendinosus": "common",
+      "adductor_magnus": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon",
+      "rectus_femoris": "hypertrophic",
+      "gastrocnemius_med": "early", "gastrocnemius_lat": "common", "soleus": "common",
+      "gluteus_minimus": "common", "gluteus_medius": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Paraspinal involvement (Multifidus & Longissimus)",
+      "Medial gastrocnemius early & common",
+      "Rectus femoris hypertrophic",
+    ],
+    refs: [2],
+  },
+  {
+    id: "emerin",
+    name: "EDMD1 (Emerin)",
+    gene: "EMD",
+    category: "hereditary",
+    subtype: "EDMD",
+    inheritance: "X-linked",
+    ageRange: [5, 25], agePeak: 10, ageLabel: "Childhood–adolescent (5–25y)",
+    sexBias: "male_only", sexNote: "X-linked; rare symptomatic female carriers described",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "mild", cardiac: "arrhythmia+conduction_defect", respiratory: null, contractures: "elbows+spine", dysphagia: false, skinRash: false, distribution: "humeroperoneal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "semitendinosus": "common", "semimembranosus": "common",
+      "biceps_femoris_lh": "common", "adductor_magnus": "common",
+      "soleus": "common", "gastrocnemius_med": "common", "gastrocnemius_lat": "common", "peronei": "common",
+      "paraspinal": "common", "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "Quadriceps involved along with posterior compartment",
+      "Paravertebral & Glutei involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "dm1",
+    name: "Myotonic Dystrophy Type 1",
+    gene: "DMPK",
+    category: "hereditary",
+    subtype: "Myotonic",
+    inheritance: "AD",
+    ageRange: [10, 50], agePeak: 25, ageLabel: "Adolescent–adult (10–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; STIR oedema precedes fat in vasti, tibialis anterior, gastrocnemius",
+    clinicalFeatures: { ckLevel: "mild", cardiac: "conduction_defect", respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "distal+facial+trunk" },
+    muscles: {
+      "vastus_intermedius": "common",
+      "rectus_femoris": "common",
+      "peronei": "common", "tibialis_posterior": "uncommon",
+      "forearm_flexors": "common", "forearm_extensors": "common",
+      "triceps": "common",
+    },
+    distinguishing: [
+      "Anterior > Posterior thigh involvement",
+      "Consistent MRI features across patients",
+    ],
+    refs: [12],
+  },
+  {
+    id: "dm2",
+    name: "Myotonic Dystrophy Type 2",
+    gene: "CNBP (ZNF9)",
+    category: "hereditary",
+    subtype: "Myotonic",
+    inheritance: "AD",
+    ageRange: [20, 60], agePeak: 40, ageLabel: "Adult (20–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "Often normal MRI in younger patients; T1 fatty replacement when present",
+    clinicalFeatures: { ckLevel: "mild", cardiac: "arrhythmia", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "semimembranosus": "common", "semitendinosus": "common",
+      "gastrocnemius_med": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "MRI often normal in younger patients",
+      "Anterior > Posterior thigh",
+    ],
+    refs: [2],
+  },
+  {
+    id: "gne",
+    name: "GNE Myopathy (Hereditary IBM)",
+    gene: "GNE",
+    category: "hereditary",
+    subtype: "Distal Myopathy",
+    inheritance: "AR",
+    ageRange: [15, 40], agePeak: 25, ageLabel: "Late adolescent–young adult (15–40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["edema_to_fat"], signalNote: "STIR/T2 oedema common early; progresses to T1 fatty replacement; peripheral oedema pattern",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "distal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "semimembranosus": "common", "semitendinosus": "common",
+      "biceps_femoris_lh": "common",
+      "tibialis_anterior": "common", "soleus": "common", "gastrocnemius_med": "common",
+      "gluteus_minimus": "common",
+    },
+    distinguishing: [
+      "Vastus lateralis SPARED (important distinguishing feature)",
+      "T2 hyperintensity common",
+      "Consistent MRI features across patients",
+    ],
+    refs: [10, 12],
+  },
+  {
+    id: "am",
+    name: "Acid Maltase Deficiency (Pompe, Adult)",
+    gene: "GAA",
+    category: "hereditary",
+    subtype: "Metabolic",
+    inheritance: "AR",
+    ageRange: [20, 60], agePeak: 38, ageLabel: "Adult (20–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement proximal; distal limb muscles characteristically spared; tongue involvement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+trunk" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "paraspinal": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common", "gluteus_minimus": "common",
+      "subscapularis": "common",
+    },
+    distinguishing: [
+      "No fat replacement in distal limb muscles",
+      "Tongue involvement (also OPMD, Mitochondrial, ALS, MuSK MG)",
+      "Paravertebral & Abdominal involvement prominent",
+      "Consistent MRI features across patients",
+    ],
+    refs: [12],
+  },
+  {
+    id: "opmd",
+    name: "Oculopharyngeal MD",
+    gene: "PABPN1",
+    category: "hereditary",
+    subtype: "OPMD",
+    inheritance: "AD",
+    ageRange: [40, 70], agePeak: 48, ageLabel: "Middle–late adult (40–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution (autosomal dominant)",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; tongue fat infiltration presymptomatic",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+bulbar" },
+    muscles: {
+      "adductor_magnus": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common", "semitendinosus": "common",
+      "soleus": "common", "gastrocnemius_med": "common", "peronei": "common",
+      "gluteus_minimus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "Tongue involvement (presymptomatic)",
+      "Thigh > Leg",
+      "Consistent MRI features across patients",
+      "More Adductor magnus, Gluteus medius & minimus than OPDM",
+    ],
+    refs: [11, 12],
+  },
+  {
+    id: "ryr1",
+    name: "Central Core Disease (RYR1)",
+    gene: "RYR1",
+    category: "hereditary",
+    subtype: "Congenital Myopathy",
+    inheritance: "AD/AR",
+    ageRange: [0, 50], agePeak: 5, ageLabel: "Congenital–adult (0–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: "late", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "sartorius": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "adductor_magnus": "common",
+      "rectus_femoris": "uncommon", "adductor_longus": "uncommon",
+      "soleus": "common", "tibialis_anterior": "common",
+    },
+    distinguishing: [
+      "Vasti, Sartorius, Adductor magnus common",
+      "Rectus femoris & Adductor longus spared",
+    ],
+    refs: [2],
+  },
+  {
+    id: "sepn1",
+    name: "SEPN1 Myopathy (Rigid Spine)",
+    gene: "SELENON (SEPN1)",
+    category: "hereditary",
+    subtype: "Congenital Myopathy",
+    inheritance: "AR",
+    ageRange: [0, 10], agePeak: 1, ageLabel: "Congenital–childhood (0–10y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: "early", contractures: "spine", dysphagia: false, skinRash: false, distribution: "axial" },
+    muscles: {
+      "semimembranosus": "common", "sartorius": "common",
+      "adductor_magnus": "common",
+      "gastrocnemius_med": "common",
+      "paraspinal": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common", "gluteus_minimus": "common",
+    },
+    distinguishing: [
+      "Head: Temporal, Masseter, Lateral pterygoid involvement",
+      "Neck: SCM, Neck extensors, Levator scapulae",
+      "Prominent paraspinous involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "pnpla2",
+    name: "Neutral Lipid Storage Disease",
+    gene: "PNPLA2",
+    category: "hereditary",
+    subtype: "Metabolic",
+    inheritance: "AR",
+    ageRange: [10, 50], agePeak: 25, ageLabel: "Adolescent–adult (10–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat", "patchy_fat"], signalNote: "Patchy T1 fatty replacement with selective muscle hypertrophy; STIR oedema in affected muscles",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "semimembranosus": "early", "biceps_femoris_lh": "early",
+      "sartorius": "hypertrophic", "gracilis": "hypertrophic",
+      "soleus": "common", "gastrocnemius_med": "common", "tibialis_posterior": "common",
+      "gluteus_minimus": "common",
+    },
+    distinguishing: [
+      "Legs & Trunk > Thigh; Asymmetric",
+      "Hypertrophy: Sartorius, Gracilis, SCM, Triceps brachii, Pectoralis",
+    ],
+    refs: [2],
+  },
+  {
+    id: "acadvl",
+    name: "VLCAD Deficiency",
+    gene: "ACADVL",
+    category: "hereditary",
+    subtype: "Metabolic",
+    inheritance: "AR",
+    ageRange: [0, 30], agePeak: 10, ageLabel: "Childhood–young adult (0–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; asymmetric",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "gastrocnemius_med": "common",
+    },
+    distinguishing: [
+      "Asymmetric",
+      "Semitendinosus, Sartorius, Gracilis, Rectus femoris SPARED",
+    ],
+    refs: [2],
+  },
+  {
+    id: "zasp",
+    name: "ZASP Distal Myopathy (MFM4)",
+    gene: "LDB3 (ZASP)",
+    category: "hereditary",
+    subtype: "MFM / Distal",
+    inheritance: "AD",
+    ageRange: [30, 70], agePeak: 50, ageLabel: "Adult–late adult (30–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: null, contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "semimembranosus": "common", "biceps_femoris_lh": "common",
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "semitendinosus": "uncommon", "gracilis": "uncommon", "sartorius": "uncommon",
+      "soleus": "common", "gastrocnemius_med": "common",
+    },
+    distinguishing: [],
+    refs: [2],
+  },
+  {
+    id: "fhl1",
+    name: "FHL1 (Reducing Body Myopathy)",
+    gene: "FHL1",
+    category: "hereditary",
+    subtype: "Reducing Body",
+    inheritance: "X-linked",
+    ageRange: [5, 40], agePeak: 15, ageLabel: "Childhood–adult (5–40y)",
+    sexBias: "male_only", sexNote: "X-linked; symptomatic female carriers with milder phenotype",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; glutei hypertrophy",
+    clinicalFeatures: { ckLevel: "high", cardiac: "cardiomyopathy", respiratory: null, contractures: "spine", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "semimembranosus": "common", "biceps_femoris_lh": "common",
+      "adductor_magnus": "common", "gracilis": "common",
+      "soleus": "common",
+      "paraspinal": "common",
+      "gluteus_maximus": "hypertrophic", "gluteus_medius": "hypertrophic", "gluteus_minimus": "hypertrophic",
+    },
+    distinguishing: [
+      "Posteromedial thigh predominant",
+      "Glutei hypertrophy",
+      "Asymmetry",
+    ],
+    refs: [2],
+  },
+  {
+    id: "hmerf",
+    name: "Titin HMERF",
+    gene: "TTN",
+    category: "hereditary",
+    subtype: "Distal Myopathy",
+    inheritance: "AD",
+    ageRange: [20, 60], agePeak: 35, ageLabel: "Adult (20–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "semitendinosus": "common", "sartorius": "common", "gracilis": "common",
+    },
+    distinguishing: [
+      "Myopathy with early respiratory failure",
+      "Iliopsoas and obturator involvement in pelvis",
+    ],
+    refs: [2],
+  },
+  {
+    id: "dnm2",
+    name: "Centronuclear Myopathy (DNM2)",
+    gene: "DNM2",
+    category: "hereditary",
+    subtype: "Congenital Myopathy",
+    inheritance: "AD",
+    ageRange: [0, 60], agePeak: 20, ageLabel: "Variable (0–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: "late", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "sartorius": "uncommon", "gracilis": "uncommon", "rectus_femoris": "uncommon",
+      "soleus": "common", "gastrocnemius_lat": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Posterior & Adductor & Biceps & Semimembranosus",
+      "Lateral soleus involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "lama2",
+    name: "Laminin-α2 Deficiency (MDC1A)",
+    gene: "LAMA2",
+    category: "hereditary",
+    subtype: "CMD",
+    inheritance: "AR",
+    ageRange: [0, 5], agePeak: 0, ageLabel: "Congenital (0–5y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; some with peripheral predominant pathology",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: "early", contractures: "early", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common", "biceps_femoris_lh": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "Posterior predominant in thigh",
+      "Some with peripheral predominant pathology",
+    ],
+    refs: [2],
+  },
+  {
+    id: "plec",
+    name: "Plectin Myopathy (LGMD R17)",
+    gene: "PLEC",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [1, 30], agePeak: 10, ageLabel: "Childhood–young adult (1–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common",
+      "semimembranosus": "common", "semitendinosus": "common", "biceps_femoris_lh": "common",
+      "tibialis_anterior": "common", "soleus": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Paravertebral lumbar involvement",
+      "Anterior leg involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "bves",
+    name: "LGMD R25 (BVES/POPDC1)",
+    gene: "BVES (POPDC1)",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [15, 50], agePeak: 30, ageLabel: "Young adult–adult (15–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "arrhythmia", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "biceps_femoris_lh": "common", "adductor_magnus": "common",
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common", "soleus": "common",
+    },
+    distinguishing: [
+      "Cardiac arrhythmias associated",
+      "Rectus femoris spared",
+    ],
+    refs: [2],
+  },
+  {
+    id: "acta1_rod",
+    name: "Rod Myopathy (ACTA1)",
+    gene: "ACTA1",
+    category: "hereditary",
+    subtype: "Congenital Myopathy",
+    inheritance: "AD (de novo)",
+    ageRange: [0, 20], agePeak: 2, ageLabel: "Congenital–childhood (0–20y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+axial" },
+    muscles: {
+      "sartorius": "common", "adductor_magnus": "common",
+      "tibialis_anterior": "common",
+    },
+    distinguishing: [
+      "Tongue involvement",
+      "Sternocleidomastoid (SCM) involvement",
+      "Abdominal & Thoracic trunk involvement",
+    ],
+    refs: [6],
+  },
+  {
+    id: "poglut1",
+    name: "POGLUT1 Myopathy (Satellite Cell Loss)",
+    gene: "POGLUT1",
+    category: "hereditary",
+    subtype: "LGMD",
+    inheritance: "AR",
+    ageRange: [10, 40], agePeak: 20, ageLabel: "Adolescent–adult (10–40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "Inside-to-out pathology; internal muscle areas",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "gastrocnemius_lat": "common", "soleus": "common", "tibialis_posterior": "common",
+    },
+    distinguishing: [
+      "Internal muscle areas involvement (inside→out pathology)",
+      "Also seen in MYH7 Child Axial",
+    ],
+    refs: [2],
+  },
+  {
+    id: "dpm3",
+    name: "DPM3 Myopathy",
+    gene: "DPM3",
+    category: "hereditary",
+    subtype: "CDG / Myopathy",
+    inheritance: "AR",
+    ageRange: [5, 30], agePeak: 15, ageLabel: "Childhood–young adult (5–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "gluteus_maximus": "common",
+      "adductor_magnus": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common", "semitendinosus": "common",
+      "rectus_femoris": "common",
+      "tibialis_anterior": "common", "gastrocnemius_med": "common",
+    },
+    distinguishing: [
+      "Obturator involvement",
+      "Hamstrings & Adductor & Rectus femoris all involved",
+    ],
+    refs: [2],
+  },
+  {
+    id: "casq1",
+    name: "CASQ1 Myopathy (VMCQA)",
+    gene: "CASQ1",
+    category: "hereditary",
+    subtype: "Vacuolar Myopathy",
+    inheritance: "AD",
+    ageRange: [20, 60], agePeak: 40, ageLabel: "Adult (20–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; asymmetric",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "semitendinosus": "common", "vastus_lateralis": "common",
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common",
+      "gluteus_maximus": "common",
+    },
+    distinguishing: [
+      "Vastus lateralis selective (distal portion)",
+      "Asymmetry",
+    ],
+    refs: [2],
+  },
+  {
+    id: "secisbp2",
+    name: "Selenoprotein Deficiency (SECISBP2)",
+    gene: "SECISBP2",
+    category: "hereditary",
+    subtype: "Metabolic",
+    inheritance: "AR",
+    ageRange: [5, 30], agePeak: 12, ageLabel: "Childhood–young adult (5–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "paraspinal": "common",
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "sartorius": "common",
+    },
+    distinguishing: [
+      "Multisystem selenoprotein deficiency",
+    ],
+    refs: [2],
+  },
+  {
+    id: "mpd2",
+    name: "MPD2 (Matrin-3)",
+    gene: "MATR3",
+    category: "hereditary",
+    subtype: "Distal Myopathy",
+    inheritance: "AD",
+    ageRange: [30, 70], agePeak: 45, ageLabel: "Adult–late adult (30–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; asymmetric",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "semimembranosus": "common", "sartorius": "common",
+      "soleus": "common", "gastrocnemius_med": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Asymmetric",
+    ],
+    refs: [2],
+  },
+  {
+    id: "gyg1",
+    name: "GYG1 Myopathy",
+    gene: "GYG1",
+    category: "hereditary",
+    subtype: "Metabolic",
+    inheritance: "AR",
+    ageRange: [10, 50], agePeak: 25, ageLabel: "Adolescent–adult (10–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "adductor_magnus": "common", "sartorius": "common",
+      "tibialis_anterior": "common", "soleus": "common",
+    },
+    distinguishing: [
+      "Rectus femoris & Adductor longus spared",
+    ],
+    refs: [2],
+  },
+  {
+    id: "polg",
+    name: "POLG Myopathy",
+    gene: "POLG",
+    category: "hereditary",
+    subtype: "Mitochondrial",
+    inheritance: "AR/AD",
+    ageRange: [10, 50], agePeak: 25, ageLabel: "Variable (10–50y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: true, skinRash: false, distribution: "distal+eom" },
+    muscles: {
+      "gracilis": "common", "sartorius": "common",
+      "semimembranosus": "common",
+    },
+    distinguishing: [
+      "Distal myopathy pattern",
+      "Gracilis & Sartorius involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "col12",
+    name: "Collagen XII Myopathy",
+    gene: "COL12A1",
+    category: "hereditary",
+    subtype: "Congenital / LGMD",
+    inheritance: "AD/AR",
+    ageRange: [0, 20], agePeak: 3, ageLabel: "Congenital–childhood (0–20y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: "early", dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "adductor_magnus": "common",
+      "gastrocnemius_med": "common", "soleus": "common",
+    },
+    distinguishing: [],
+    refs: [2],
+  },
+  {
+    id: "fam111b",
+    name: "POIKTMP (FAM111B)",
+    gene: "FAM111B",
+    category: "hereditary",
+    subtype: "Myopathy",
+    inheritance: "AD",
+    ageRange: [5, 40], agePeak: 15, ageLabel: "Childhood–adult (5–40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; vastus lateralis early",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: "late", contractures: "late", dysphagia: false, skinRash: true, distribution: "distal+proximal" },
+    muscles: {
+      "vastus_lateralis": "early",
+      "biceps_femoris_lh": "common", "semimembranosus": "common", "semitendinosus": "common",
+    },
+    distinguishing: [
+      "Vastus lateralis early & selective",
+      "Posterior leg involvement late",
+    ],
+    refs: [2],
+  },
+  {
+    id: "myh2",
+    name: "MYH2 Myopathy (MYPOP)",
+    gene: "MYH2",
+    category: "hereditary",
+    subtype: "Myopathy + Ophthalmoplegia",
+    inheritance: "AD/AR",
+    ageRange: [0, 30], agePeak: 10, ageLabel: "Congenital–young adult (0–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: "late", dysphagia: false, skinRash: false, distribution: "proximal+eom" },
+    muscles: {
+      "gracilis": "common", "vastus_lateralis": "common", "semitendinosus": "common",
+    },
+    distinguishing: [
+      "Ophthalmoplegia associated",
+      "Gracilis, Vastus lateralis, Semitendinosus selective",
+    ],
+    refs: [2],
+  },
+  // SMA & Neurogenic
+  {
+    id: "sma",
+    name: "SMA 5q (Type III-IV)",
+    gene: "SMN1",
+    category: "neurogenic",
+    subtype: "SMA",
+    inheritance: "AR",
+    ageRange: [1, 30], agePeak: 3, ageLabel: "Childhood–young adult (1–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; neurogenic pattern",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: "late", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "rectus_femoris": "common", "vastus_intermedius": "common",
+      "vastus_lateralis": "common", "vastus_medialis": "common",
+      "tibialis_anterior": "common",
+    },
+    distinguishing: [
+      "Thigh: Anterior > Posterior involvement",
+      "Calf: Anterior involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "smaled",
+    name: "SMA-LED (DYNC1H1)",
+    gene: "DYNC1H1",
+    category: "neurogenic",
+    subtype: "SMA",
+    inheritance: "AD",
+    ageRange: [0, 5], agePeak: 1, ageLabel: "Congenital–early childhood (0–5y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "sartorius": "common",
+    },
+    distinguishing: [
+      "Sartorius selective involvement",
+    ],
+    refs: [2],
+  },
+  {
+    id: "smaled2",
+    name: "SMALED2 (BICD2)",
+    gene: "BICD2",
+    category: "neurogenic",
+    subtype: "SMA",
+    inheritance: "AD",
+    ageRange: [0, 5], agePeak: 1, ageLabel: "Congenital–early childhood (0–5y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "sartorius": "common", "vastus_lateralis": "common",
+      "gastrocnemius_lat": "common",
+    },
+    distinguishing: [
+      "Sartorius & Vastus lateralis",
+      "Lateral gastrocnemius",
+    ],
+    refs: [2],
+  },
+  {
+    id: "bsma",
+    name: "SBMA (Kennedy Disease)",
+    gene: "AR",
+    category: "neurogenic",
+    subtype: "Motor Neuron",
+    inheritance: "X-linked",
+    ageRange: [30, 60], agePeak: 40, ageLabel: "Adult (30–60y)",
+    sexBias: "male_only", sexNote: "X-linked; males only; females are carriers",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; neurogenic",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+bulbar" },
+    muscles: {
+      "vastus_lateralis": "common", "semimembranosus": "common",
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common", "soleus": "common",
+    },
+    distinguishing: [
+      "Vastus lateralis & Semimembranosus more severe",
+      "Medial thigh less severe",
+      "Tibialis anterior & posterior less severe",
+    ],
+    refs: [8],
+  },
+  {
+    id: "cmt1a",
+    name: "CMT 1A",
+    gene: "PMP22",
+    category: "neurogenic",
+    subtype: "CMT",
+    inheritance: "AD",
+    ageRange: [5, 30], agePeak: 15, ageLabel: "Childhood–young adult (5–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; distal > proximal",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "distal" },
+    muscles: {
+      "tibialis_anterior": "common", "peronei": "common",
+    },
+    distinguishing: [
+      "Thigh muscles spared",
+      "Leg & Foot muscles involved",
+      "Intrinsic foot (especially lumbricals) most involved",
+      "Deep posterior spared",
+    ],
+    refs: [2],
+  },
+  // Acquired
+  {
+    id: "ibm",
+    name: "Inclusion Body Myositis (IBM)",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [45, 80], agePeak: 55, ageLabel: "Middle–late adult (>45y)",
+    sexBias: "male_predominant", sexNote: "M:F ratio ~3:1",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement predominates; STIR oedema sparse and patchy",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "sartorius": "common",
+      "gastrocnemius_med": "common",
+      "forearm_flexors": "common",
+    },
+    distinguishing: [
+      "Asymmetry",
+      "Flexor digitorum profundus involvement in arms",
+      "Rectus femoris relatively spared",
+      "More involved in distal parts of muscles",
+    ],
+    refs: [7],
+  },
+  {
+    id: "hmgcr",
+    name: "IMNM — anti-HMGCR",
+    gene: "—",
+    category: "acquired",
+    subtype: "IMNM",
+    ageRange: [20, 80], agePeak: 50, ageLabel: "Adult (variable, 20–80y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["mixed_edema_fat", "patchy_fat"], signalNote: "Mixed STIR muscle oedema and T1 fatty replacement; patchy; asymmetric; more oedema and fat than DM; minimal fascial oedema",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common", "adductor_longus": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "gastrocnemius_med": "uncommon",
+      "biceps_brachii": "common",
+      "paraspinal": "common", "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "Patchy and Asymmetric pattern",
+      "Biceps > Triceps in arms",
+      "Sometimes associated with statin exposure",
+      "More frequent cutaneous lesions than anti-SRP IMNM",
+      "Oedema and fatty replacement more severe than in dermatomyositis",
+      "Minimal fascial oedema (unlike DM and ASS)",
+      "Less muscle atrophy than anti-SRP IMNM",
+      "CK significantly elevated",
+      "Pathology: myofibre necrosis and regeneration with scarce inflammatory cells",
+    ],
+    refs: [7],
+  },
+  {
+    id: "srp",
+    name: "IMNM — anti-SRP",
+    gene: "—",
+    category: "acquired",
+    subtype: "IMNM",
+    ageRange: [20, 70], agePeak: 45, ageLabel: "Adult (20–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["mixed_edema_fat"], signalNote: "Mixed pattern: T1 fatty replacement in adductor magnus & hamstrings; STIR oedema in vasti & rectus femoris; more severe than DM; minimal fascial oedema",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: null, respiratory: "late", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "vastus_lateralis": "common", "vastus_intermedius": "common", "rectus_femoris": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "T1 fat infiltration: Adductor magnus & Hamstrings",
+      "STIR oedema: Vastus lateralis & Rectus femoris",
+      "More severe muscle involvement than in dermatomyositis",
+      "Minimal fascial oedema (unlike DM and ASS)",
+      "Lateral rotator group involvement characteristic — aids differential diagnosis",
+      "Severe proximal weakness; neck weakness, dysphagia, respiratory insufficiency",
+      "More frequent muscle atrophy than anti-HMGCR IMNM",
+      "CK markedly elevated",
+      "Pathology: myofibre necrosis and regeneration with scarce inflammatory cells",
+    ],
+    refs: [9],
+  },
+  {
+    id: "imnm_seroneg",
+    name: "IMNM — Seronegative",
+    gene: "—",
+    category: "acquired",
+    subtype: "IMNM",
+    ageRange: [20, 70], agePeak: 50, ageLabel: "Adult (20–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["mixed_edema_fat"], signalNote: "Mixed STIR oedema and T1 fatty replacement; similar to antibody-positive IMNM; minimal fascial oedema",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "No detectable anti-SRP or anti-HMGCR antibodies",
+      "MRI pattern similar to antibody-positive IMNM",
+      "Muscle biopsy essential for diagnosis in seronegative cases",
+      "Pathology: myofibre necrosis and regeneration with scarce inflammatory cells",
+      "CK significantly elevated",
+      "Proximal muscle weakness; severe",
+      "Must exclude other causes of necrotizing myopathy (toxic, paraneoplastic)",
+    ],
+    refs: [],
+  },
+  {
+    id: "impp",
+    name: "Immune Myopathy with Perimysial Pathology",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [20, 70], agePeak: 45, ageLabel: "Adult (20–70y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["fascial_subcut_edema"], signalNote: "Fascial & subcutaneous oedema; STIR signal along fascial planes and between fascicles; patchy muscle involvement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {},
+    distinguishing: [
+      "Connective tissue involvement (subcutaneous + between fascicles)",
+      "Patchy muscle involvement",
+      "Subfascial pattern",
+    ],
+    refs: [7],
+  },
+  {
+    id: "slonm",
+    name: "SLONM (Sporadic Late-Onset Nemaline)",
+    gene: "—",
+    category: "acquired",
+    subtype: "Nemaline",
+    ageRange: [40, 80], agePeak: 55, ageLabel: "Middle–late adult (>40y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; asymmetric",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: "late", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "semimembranosus": "common", "biceps_femoris_lh": "common",
+      "soleus": "common",
+      "gluteus_medius": "common", "gluteus_minimus": "common",
+    },
+    distinguishing: [
+      "Asymmetry",
+    ],
+    refs: [7],
+  },
+  // ─── New conditions from RadioGraphics 2025 (Tai & Eura et al) ────────
+  {
+    id: "neb",
+    name: "NEB-related Nemaline Myopathy",
+    gene: "NEB",
+    category: "hereditary",
+    subtype: "Congenital Myopathy",
+    inheritance: "AR",
+    ageRange: [0, 30], agePeak: 1, ageLabel: "Congenital–young adult (0–30y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; tibialis anterior & soleus early; thigh spared in mild cases",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "distal+proximal" },
+    muscles: {
+      "tibialis_anterior": "early", "soleus": "common",
+      "rectus_femoris": "common", "vastus_intermedius": "common", "vastus_lateralis": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common", "semitendinosus": "common",
+    },
+    distinguishing: [
+      "Mild cases: complete thigh sparing with selective tibialis anterior & soleus involvement",
+      "Progressive disease: rectus femoris, vastus intermedius, vastus lateralis, hamstrings involved",
+      "Diffuse lower leg involvement, particularly soleus",
+      "Adductor longus and sartorius spared",
+    ],
+    refs: [2],
+  },
+  {
+    id: "opdm",
+    name: "Oculopharyngodistal Myopathy (OPDM)",
+    gene: "LRP12/GIPC1/NOTCH2NLC/RILPL1",
+    category: "hereditary",
+    subtype: "Distal Myopathy",
+    inheritance: "AD",
+    ageRange: [30, 60], agePeak: 40, ageLabel: "Middle adulthood (30–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; soleus & medial gastrocnemius early; occasionally asymmetric",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: true, skinRash: false, distribution: "distal+bulbar+eom" },
+    muscles: {
+      "soleus": "early", "gastrocnemius_med": "early",
+      "tibialis_anterior": "common",
+    },
+    distinguishing: [
+      "Ptosis, ophthalmoplegia, dysphagia with distal limb weakness",
+      "Soleus & medial gastrocnemius involved early",
+      "Tibialis anterior & extensor digitorum longus involved later",
+      "Sartorius, gracilis, rectus femoris relatively spared",
+      "Occasionally asymmetric",
+      "CGG repeat expansion in 5'UTR of causative genes",
+    ],
+    refs: [],
+  },
+  {
+    id: "dermatomyositis",
+    name: "Dermatomyositis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [5, 70], agePeak: 45, ageLabel: "Variable; adults & children (5–70y)",
+    sexBias: "equal", sexNote: "More common in women; juvenile form also recognised",
+    signalPattern: ["fascial_subcut_edema", "stir_edema"], signalNote: "Fascial & subcutaneous oedema characteristic; heterogeneous reticulated honeycomb pattern; muscle oedema patchy; mild fatty deposition",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: "early", contractures: "late", dysphagia: true, skinRash: true, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common", "gluteus_minimus": "common",
+      "gastrocnemius_med": "common",
+      "tibialis_anterior": "common",
+    },
+    distinguishing: [
+      "Fascial & subcutaneous oedema very characteristic (unlike polymyositis)",
+      "Heterogeneous reticulated honeycomb pattern on STIR",
+      "Skin rash: Gottron papules, heliotrope rash",
+      "Patchy muscle oedema; atrophy less common than polymyositis",
+      "Subcutaneous calcifications in 40% of juvenile DM",
+      "MSAs: anti-TIF1γ, MDA5, Mi-2, NXP2, SAE guide phenotype",
+      "Associated ILD (especially MDA5) and malignancy (especially TIF1γ)",
+    ],
+    refs: [7],
+  },
+  {
+    id: "antisynthetase",
+    name: "Antisynthetase Syndrome",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [20, 70], agePeak: 50, ageLabel: "Adult (20–70y)",
+    sexBias: "equal", sexNote: "More common in women",
+    signalPattern: ["mixed_edema_fat", "fascial_subcut_edema"], signalNote: "STIR oedema anterior-dominant; T1 fatty replacement posterior-dominant; fascial oedema frequent",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "rectus_femoris": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "adductor_magnus": "common",
+    },
+    distinguishing: [
+      "STIR oedema anterior-dominant; fatty replacement posterior-dominant",
+      "Fascial oedema frequently detected",
+      "Anti-Jo-1 (most common), PL-7, OJ, PL-12 antibodies",
+      "ILD: frequent, severe, rapidly progressive (NSIP, FOP pattern)",
+      "Mechanic's hands, nonerosive arthritis, Raynaud phenomenon",
+    ],
+    refs: [7],
+  },
+  {
+    id: "female_carrier",
+    name: "Female Dystrophinopathy Carrier",
+    gene: "DMD (Dystrophin)",
+    category: "hereditary",
+    subtype: "Dystrophinopathy",
+    inheritance: "X-linked carrier",
+    ageRange: [10, 60], agePeak: 30, ageLabel: "Variable (10–60y)",
+    sexBias: "equal", sexNote: "Females only; ~2.5–20% of carriers symptomatic",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement similar to DMD/BMD but with prominent asymmetry",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+      "biceps_femoris_lh": "common", "adductor_magnus": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Asymmetry is a MAJOR distinguishing feature (unlike DMD/BMD males)",
+      "Pattern similar to DMD/BMD but often milder",
+      "Sartorius, gracilis, popliteus, iliopsoas relatively spared",
+      "CK may be elevated in ~80% of carriers",
+      "Dilated cardiomyopathy risk even in asymptomatic carriers",
+      "Skewed X-inactivation underlies symptomatic presentation",
+    ],
+    refs: [4],
+  },
+  {
+    id: "ici_myositis",
+    name: "ICI-related Myositis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Treatment-related",
+    ageRange: [30, 80], agePeak: 60, ageLabel: "Adult (30–80y); typically ~1 month after ICI start",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema"], signalNote: "STIR oedema; multifocal featherlike pattern in affected muscles; paraspinal and masticatory muscles frequently involved",
+    clinicalFeatures: { ckLevel: "high", cardiac: "cardiomyopathy", respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+axial+eom" },
+    muscles: {
+      "paraspinal": "common",
+      "vastus_intermedius": "common", "vastus_lateralis": "common",
+      "biceps_femoris_lh": "common",
+    },
+    distinguishing: [
+      "Onset typically ~1 month after immune checkpoint inhibitor therapy",
+      "Multifocal featherlike STIR pattern reflecting clusters of necrotic fibres",
+      "Paraspinal muscles and muscles of mastication frequently affected",
+      "Extraocular muscles and upper/lower limbs also involved",
+      "High mortality when associated with myocarditis and myasthenia-like symptoms",
+      "Anti-PD-1 more common cause than anti-CTLA-4",
+    ],
+    refs: [],
+  },
+  {
+    id: "ama_m2",
+    name: "AMA-M2 Positive Myopathy",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [30, 70], agePeak: 50, ageLabel: "Adult (30–70y)",
+    sexBias: "equal", sexNote: "Associated with primary biliary cirrhosis",
+    signalPattern: ["mixed_edema_fat", "fascial_subcut_edema"], signalNote: "Mixed STIR oedema and mild T1 fatty replacement; fascial and subcutaneous involvement; fatty deposition tends to be mild",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "arrhythmia+cardiomyopathy", respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "adductor_magnus": "common",
+      "gluteus_maximus": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "vastus_lateralis": "common", "vastus_medialis": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Associated with primary biliary cirrhosis (PBC)",
+      "Fascial and subcutaneous involvement frequently observed",
+      "Fatty deposition tends to be mild compared to other IIMs",
+      "Cardiopulmonary involvement: arrhythmias, restrictive ventilatory impairment",
+      "Paraspinal and thigh muscles predominantly affected",
+      "Pathology resembles IMNM",
+    ],
+    refs: [],
+  },
+  {
+    id: "sarcoid_myopathy",
+    name: "Sarcoid Myopathy",
+    gene: "—",
+    category: "acquired",
+    subtype: "Granulomatous",
+    ageRange: [20, 60], agePeak: 40, ageLabel: "Adult (20–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema", "t1_fat"], signalNote: "Three patterns: (1) Acute myositis with STIR oedema; (2) Nodular — focal masses with dark star sign on T2; (3) Chronic with T1 fatty replacement and atrophy",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "arrhythmia+cardiomyopathy", respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_medialis": "common", "vastus_intermedius": "common",
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "THREE distinct MRI patterns:",
+      "1. Acute myositis: STIR oedema, fever, myalgia, elevated CK",
+      "2. Nodular: focal/multifocal soft-tissue masses in lower limbs; 'dark star' sign on T2 (central low signal from granuloma, peripheral high signal)",
+      "3. Chronic myopathy: proximal weakness with T1 fatty replacement and atrophy",
+      "Asymptomatic muscle involvement in 25–80% of sarcoidosis patients",
+      "Symptomatic muscular involvement rare (<0.5%)",
+      "Noncaseating granulomas on biopsy",
+      "May coexist with pulmonary, cardiac, CNS sarcoidosis",
+    ],
+    refs: [],
+  },
+  {
+    id: "mitochondrial_myopathy",
+    name: "Mitochondrial Myopathy",
+    gene: "mtDNA / nuclear DNA (various)",
+    category: "hereditary",
+    subtype: "Mitochondrial",
+    inheritance: "Maternal / AR / AD",
+    ageRange: [0, 70], agePeak: 30, ageLabel: "Variable (childhood–late adulthood)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty deposition and atrophy; no specific pattern of muscle involvement; extraocular muscle atrophy in CPEO",
+    clinicalFeatures: { ckLevel: "mild", cardiac: "arrhythmia+cardiomyopathy", respiratory: "late", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+eom" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common", "vastus_medialis": "common",
+      "adductor_magnus": "uncommon",
+      "paraspinal": "uncommon",
+    },
+    distinguishing: [
+      "No specific pattern of muscle involvement on MRI",
+      "Diffuse mild fatty deposition and atrophy",
+      "Extraocular muscle atrophy in CPEO",
+      "Multiple clinical phenotypes: MELAS, CPEO, MERRF, MNGIE",
+      "Ragged-red fibres on muscle biopsy",
+      "Brain MRI: cerebral/cerebellar atrophy, basal ganglia calcification",
+      "MELAS: stroke-like episodes with cortical swelling",
+      "Lactic acidosis; multisystem involvement",
+    ],
+    refs: [],
+  },
+  {
+    id: "overlap_myositis",
+    name: "Overlap Myositis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [20, 70], agePeak: 50, ageLabel: "Adult (20–70y)",
+    sexBias: "equal", sexNote: "More common in women",
+    signalPattern: ["stir_edema", "mixed_edema_fat"], signalNote: "STIR oedema and fatty deposition; heterogeneous pattern; SSc-related myositis shows muscle and fascial oedema",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common",
+      "adductor_magnus": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "IIM co-occurring with connective tissue diseases",
+      "Most common: systemic sclerosis (SSc) with myositis",
+      "Also: SLE, rheumatoid arthritis, Sjögren syndrome",
+      "Heterogeneous MRI pattern — no single consistent pattern",
+      "SSc myositis: proximal weakness + pulmonary fibrosis + cardiac complications",
+      "Characteristic muscle and fascial oedema in SSc",
+      "Sjögren syndrome can be associated with IBM pattern",
+      "Pathology: may resemble IMNM, DM, or nonspecific myositis",
+    ],
+    refs: [],
+  },
+  {
+    id: "infective_myositis",
+    name: "Infective Myositis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Infectious",
+    ageRange: [0, 80], agePeak: 35, ageLabel: "Any age",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema"], signalNote: "STIR oedema in muscle, fascia, and subcutaneous tissue; bacterial/fungal: single muscle group, abscess formation; viral: more diffuse involvement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "focal" },
+    muscles: {
+      "vastus_intermedius": "uncommon", "vastus_lateralis": "uncommon",
+      "gluteus_maximus": "uncommon",
+      "adductor_magnus": "uncommon",
+    },
+    distinguishing: [
+      "Bacterial (S. aureus most common): single muscle group; abscess with rim enhancement",
+      "Viral (influenza, Coxsackie, HIV, COVID-19): more diffuse involvement",
+      "Parasitic: cysts or calcifications may be present (Trichinella, Cysticercus)",
+      "Fungal: immunocompromised patients; abscess formation",
+      "Diffusion restriction in abscess on DWI",
+      "Subcutaneous cellulitis often adjacent to affected muscle",
+      "Clinical context is key: fever, focal pain, immunocompromise, travel history",
+      "Usually single muscle in pyomyositis; quadriceps, gluteals, iliopsoas most common",
+    ],
+    refs: [],
+  },
+  {
+    id: "gvhd_myositis",
+    name: "GVHD Myositis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Treatment-related",
+    ageRange: [10, 70], agePeak: 40, ageLabel: "Variable; typically ~14 months post-HSCT",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema", "fascial_subcut_edema"], signalNote: "STIR oedema in fascia, intramuscular septa, and subcutaneous tissue; pelvis, trunk, and lower limbs commonly affected",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: true, distribution: "proximal+trunk" },
+    muscles: {
+      "vastus_intermedius": "common", "vastus_lateralis": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+      "paraspinal": "common",
+      "adductor_magnus": "common",
+    },
+    distinguishing: [
+      "Complication of allogeneic haematopoietic stem cell transplantation (HSCT)",
+      "Onset typically ~14 months post-transplant",
+      "Occurs in ~2.5% of GVHD cases",
+      "STIR oedema in fascia, intramuscular septa, and subcutaneous tissue",
+      "Pelvis, trunk, and lower limbs commonly affected",
+      "Pathology: monocytic infiltration, myofibre necrosis, C5b9 and MxA deposition",
+      "Myalgia and proximal weakness predominant symptoms",
+    ],
+    refs: [],
+  },
+  {
+    id: "polymyositis",
+    name: "Polymyositis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Inflammatory",
+    ageRange: [20, 70], agePeak: 45, ageLabel: "Adult (20–70y); peak 4th decade",
+    sexBias: "equal", sexNote: "Women affected twice as often as men",
+    signalPattern: ["stir_edema", "t1_fat"], signalNote: "Acute: diffuse STIR muscle oedema centred within muscle belly (endomysial pattern); no fascial/subcutaneous oedema (unlike DM). Chronic: T1 fatty atrophy more prominent than in DM",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: "late", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "adductor_magnus": "uncommon", "adductor_longus": "uncommon",
+      "biceps_femoris_lh": "uncommon", "semimembranosus": "uncommon",
+      "gluteus_maximus": "common", "gluteus_medius": "common", "gluteus_minimus": "common",
+      "gastrocnemius_med": "uncommon", "tibialis_anterior": "uncommon", "soleus": "uncommon",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Symmetric proximal weakness WITHOUT skin rash (cf. dermatomyositis)",
+      "Oedema diffuse and centred within muscle belly (endomysial inflammation)",
+      "NO fascial or subcutaneous oedema (key distinction from dermatomyositis)",
+      "Quadriceps (especially vastus lateralis) most commonly involved in thighs",
+      "Adductors and hamstrings less consistently involved",
+      "Lower legs: tibialis anterior, medial gastrocnemius, soleus may be affected",
+      "Chronic phase: fatty atrophy more prominent than in dermatomyositis",
+      "Insidious onset over months; CK elevated (may be >10× normal)",
+      "Increasingly rare diagnosis — many reclassified as IMNM, IBM, or ASS",
+      "Dysphagia due to pharyngeal and upper oesophageal muscle involvement",
+      "No subcutaneous calcification (unlike dermatomyositis)",
+    ],
+    refs: [7],
+  },
+  // ─── Additional conditions (gap analysis additions) ───────────────────
+  {
+    id: "pompe_infantile",
+    name: "Pompe Disease — Infantile Form",
+    gene: "GAA",
+    category: "hereditary",
+    subtype: "Metabolic (Glycogen Storage)",
+    inheritance: "AR",
+    ageRange: [0, 2], agePeak: 0, ageLabel: "Infantile (birth–2y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema", "t1_fat"], signalNote: "Diffuse muscle oedema and fatty infiltration; generalised involvement; cardiac hypertrophy dominant feature on imaging",
+    clinicalFeatures: { ckLevel: "very_high", cardiac: "cardiomyopathy", respiratory: "early", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal+trunk" },
+    muscles: {
+      "gluteus_maximus": "early", "gluteus_medius": "early", "gluteus_minimus": "early",
+      "vastus_intermedius": "common", "vastus_lateralis": "common",
+      "adductor_magnus": "common",
+      "paraspinal": "common",
+    },
+    distinguishing: [
+      "Severe generalised hypotonia ('floppy infant')",
+      "Massive cardiomegaly — hypertrophic cardiomyopathy",
+      "Macroglossia",
+      "Hepatomegaly",
+      "Respiratory failure in first year of life",
+      "CK markedly elevated (often >2,000 IU/L)",
+      "Without ERT: death by 1–2 years from cardiorespiratory failure",
+      "Distinct from adult-onset Pompe which lacks cardiac involvement",
+    ],
+    refs: [],
+  },
+  {
+    id: "mcardle",
+    name: "McArdle Disease (GSD V)",
+    gene: "PYGM",
+    category: "hereditary",
+    subtype: "Metabolic (Glycogen Storage)",
+    inheritance: "AR",
+    ageRange: [5, 80], agePeak: 45, ageLabel: "Symptoms childhood; diagnosis often 30–50y",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "Severe paraspinal fatty replacement; subscapularis and shoulder girdle involved; lower limb changes mild and late",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "axial+proximal" },
+    muscles: {
+      "paraspinal": "early", "subscapularis": "common",
+      "biceps_femoris_lh": "uncommon", "semimembranosus": "uncommon",
+      "gluteus_maximus": "uncommon", "gluteus_medius": "uncommon",
+    },
+    distinguishing: [
+      "Exercise intolerance and 'second wind' phenomenon pathognomonic",
+      "Episodic rhabdomyolysis with exercise; risk of acute kidney injury",
+      "Severe paraspinal muscle fatty replacement — often earliest and most prominent MRI finding",
+      "Subscapularis, serratus anterior, and trapezius frequently involved",
+      "Lower limb involvement mild and late (unlike most LGMDs)",
+      "Tongue involvement described",
+      "Forearm ischaemic exercise test: failure of lactate rise",
+      "Resting CK elevated in ~90% of patients",
+    ],
+    refs: [],
+  },
+  {
+    id: "steroid_myopathy",
+    name: "Steroid Myopathy",
+    gene: "—",
+    category: "acquired",
+    subtype: "Toxic/Drug-induced",
+    ageRange: [10, 80], agePeak: 50, ageLabel: "Any age; related to corticosteroid duration/dose",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty atrophy of proximal muscles; quadriceps and hip girdle; no STIR oedema (non-inflammatory); type 2 fibre atrophy",
+    clinicalFeatures: { ckLevel: "normal", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+    },
+    distinguishing: [
+      "History of prolonged corticosteroid use (typically >4 weeks at moderate-to-high doses)",
+      "CK typically NORMAL — key differentiator from inflammatory myopathies",
+      "No STIR oedema (non-inflammatory process)",
+      "Type 2 fibre atrophy on biopsy; no necrosis or inflammation",
+      "Quadriceps and hip girdle most affected",
+      "Reversible with dose reduction or cessation",
+      "Must distinguish from underlying inflammatory myopathy being treated",
+      "Cushing syndrome features may be present",
+    ],
+    refs: [],
+  },
+  {
+    id: "statin_myopathy",
+    name: "Statin Myopathy (Non-immune)",
+    gene: "—",
+    category: "acquired",
+    subtype: "Toxic/Drug-induced",
+    ageRange: [30, 80], agePeak: 60, ageLabel: "Adult (related to statin use)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema"], signalNote: "Mild STIR oedema in proximal muscles during symptomatic phase; usually resolves after statin withdrawal; no significant fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "uncommon", "vastus_intermedius": "uncommon",
+      "gluteus_maximus": "uncommon", "gluteus_medius": "uncommon",
+    },
+    distinguishing: [
+      "Myalgia and mild proximal weakness during statin therapy",
+      "CK mildly to moderately elevated (usually <10× normal)",
+      "Resolves within weeks to months of statin cessation — KEY differentiator from IMNM",
+      "IMNM (anti-HMGCR) does NOT resolve with statin cessation",
+      "No myositis-specific antibodies",
+      "MRI may be normal or show mild oedema",
+      "Affects 5–10% of statin users to some degree",
+      "Risk factors: high dose, elderly, hypothyroidism, renal impairment",
+    ],
+    refs: [],
+  },
+  {
+    id: "diabetic_myonecrosis",
+    name: "Diabetic Myonecrosis",
+    gene: "—",
+    category: "acquired",
+    subtype: "Vascular/Metabolic",
+    ageRange: [20, 70], agePeak: 45, ageLabel: "Adult; poorly controlled diabetes",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema"], signalNote: "Acute: diffuse STIR oedema in single muscle or muscle group; subfascial fluid; heterogeneous enhancement; usually unilateral thigh",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "focal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common", "vastus_medialis": "common",
+      "rectus_femoris": "common",
+      "adductor_magnus": "uncommon",
+    },
+    distinguishing: [
+      "Acute onset pain and swelling, usually unilateral thigh",
+      "History of poorly controlled diabetes (type 1 or 2) with end-organ damage",
+      "MRI: diffuse muscle oedema with subfascial fluid in single compartment",
+      "Heterogeneous or peripheral enhancement (central non-enhancement = necrosis)",
+      "Often confused with abscess, DVT, or soft tissue tumour",
+      "Self-limited; resolves in weeks with rest and analgesia",
+      "Biopsy usually unnecessary and may delay healing",
+      "May recur in same or contralateral limb",
+    ],
+    refs: [],
+  },
+  {
+    id: "amyloid_myopathy",
+    name: "Amyloid Myopathy",
+    gene: "—",
+    category: "acquired",
+    subtype: "Infiltrative",
+    ageRange: [40, 80], agePeak: 60, ageLabel: "Late adult (40–80y)",
+    sexBias: "equal", sexNote: "More common in men; associated with AL amyloidosis",
+    signalPattern: ["stir_edema", "t1_fat"], signalNote: "Diffuse muscle enlargement (pseudohypertrophy); heterogeneous STIR signal; T1 may show fatty replacement in later stages; characteristic muscle hypertrophy rather than atrophy",
+    clinicalFeatures: { ckLevel: "mild", cardiac: "cardiomyopathy", respiratory: "late", contractures: null, dysphagia: true, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common",
+      "gastrocnemius_med": "common", "gastrocnemius_lat": "common",
+      "gluteus_maximus": "common",
+      "biceps_brachii": "common",
+    },
+    distinguishing: [
+      "Muscle pseudohypertrophy (enlargement) — OPPOSITE to most myopathies",
+      "Macroglossia characteristic",
+      "Palpably firm or rubbery muscles",
+      "Associated with AL amyloidosis (primary systemic)",
+      "Periorbital purpura (raccoon eyes), carpal tunnel syndrome",
+      "Cardiac involvement common (restrictive cardiomyopathy)",
+      "CK mildly elevated or normal",
+      "Congo red positive deposits on muscle biopsy",
+    ],
+    refs: [],
+  },
+  {
+    id: "hypothyroid_myopathy",
+    name: "Hypothyroid Myopathy",
+    gene: "—",
+    category: "acquired",
+    subtype: "Endocrine",
+    ageRange: [20, 80], agePeak: 50, ageLabel: "Adult",
+    sexBias: "equal", sexNote: "More common in women (reflects hypothyroid prevalence)",
+    signalPattern: ["stir_edema"], signalNote: "Mild STIR oedema in proximal muscles; muscle enlargement may be seen (Hoffmann syndrome); resolves with thyroid replacement",
+    clinicalFeatures: { ckLevel: "high", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "uncommon", "vastus_intermedius": "uncommon",
+      "gluteus_maximus": "uncommon", "gluteus_medius": "uncommon",
+    },
+    distinguishing: [
+      "Proximal weakness with muscle stiffness and delayed relaxation of reflexes",
+      "CK elevated (may be markedly so, sometimes >10× normal)",
+      "Elevated CK with normal or mildly elevated TSH should prompt consideration",
+      "Hoffmann syndrome: muscle pseudohypertrophy with hypothyroidism",
+      "Myoedema: mounding of muscle with percussion",
+      "Completely reversible with thyroid hormone replacement",
+      "Slow relaxation of tendon reflexes characteristic",
+      "May coexist with autoimmune myositis",
+    ],
+    refs: [],
+  },
+  {
+    id: "critical_illness_myopathy",
+    name: "Critical Illness Myopathy (CIM)",
+    gene: "—",
+    category: "acquired",
+    subtype: "ICU-acquired",
+    ageRange: [20, 80], agePeak: 55, ageLabel: "Adult; ICU patients",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["stir_edema"], signalNote: "Diffuse STIR oedema in acute phase; generalised atrophy in subacute phase; may resolve or progress to chronic fatty replacement",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common",
+      "gluteus_maximus": "common",
+      "tibialis_anterior": "common",
+    },
+    distinguishing: [
+      "Develops during prolonged ICU stay (typically >7 days mechanically ventilated)",
+      "Risk factors: sepsis, SIRS, corticosteroids, neuromuscular blocking agents",
+      "Generalised flaccid weakness including respiratory muscles",
+      "Selective thick filament (myosin) loss on biopsy — pathognomonic",
+      "CK may be normal or mildly elevated (unlike CIP where it is usually normal)",
+      "Must distinguish from critical illness polyneuropathy (CIP) — often coexist",
+      "Diaphragmatic weakness causes ventilator weaning failure",
+      "Partial or complete recovery over weeks to months in survivors",
+    ],
+    refs: [],
+  },
+  {
+    id: "tmd",
+    name: "Tibial Muscular Dystrophy (TMD/Udd Myopathy)",
+    gene: "TTN (Titin)",
+    category: "hereditary",
+    subtype: "Distal Myopathy",
+    inheritance: "AD",
+    ageRange: [30, 70], agePeak: 50, ageLabel: "Adult onset (>35y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement predominantly in tibialis anterior; later involvement of long toe extensors; thigh and posterior leg relatively spared early",
+    clinicalFeatures: { ckLevel: "mild", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "distal" },
+    muscles: {
+      "tibialis_anterior": "early",
+      "soleus": "uncommon",
+      "gastrocnemius_med": "uncommon",
+    },
+    distinguishing: [
+      "Foot drop and ankle dorsiflexion weakness as presenting feature",
+      "Tibialis anterior selectively affected early — anterior compartment predominant",
+      "Long toe extensors involved later",
+      "Thigh muscles relatively spared (unlike HMERF which involves semitendinosus early)",
+      "Common in Finnish population (founder mutation FINmaj)",
+      "Homozygous TTN mutations cause LGMD R10 (severe recessive form)",
+      "Distinct from HMERF (also titin-related) which has early respiratory failure",
+      "CK normal or mildly elevated",
+    ],
+    refs: [],
+  },
+  {
+    id: "vcp",
+    name: "VCP Myopathy (Multisystem Proteinopathy/IBMPFD)",
+    gene: "VCP",
+    category: "hereditary",
+    subtype: "Myofibrillar/Degenerative",
+    inheritance: "AD",
+    ageRange: [30, 60], agePeak: 45, ageLabel: "Adult onset (30–60y)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat", "mixed_edema_fat"], signalNote: "T1 fatty replacement in proximal and distal muscles; pattern resembles IBM but with scapular involvement; STIR oedema may be present",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: null, respiratory: null, contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "tibialis_anterior": "common",
+      "gastrocnemius_med": "common",
+      "paraspinal": "uncommon",
+    },
+    distinguishing: [
+      "Triad: inclusion body myopathy + Paget disease of bone + frontotemporal dementia (IBMPFD)",
+      "Not all features present in every patient (~90% myopathy, ~50% Paget, ~30% FTD)",
+      "IBM-like pattern on muscle MRI but younger onset than sporadic IBM",
+      "Rimmed vacuoles on biopsy (similar to IBM)",
+      "Scapular and pelvic girdle weakness common",
+      "ALS-like phenotype also described",
+      "Autosomal dominant inheritance — important family history clue",
+      "VCP also known as p97; involved in ubiquitin-proteasome pathway",
+    ],
+    refs: [],
+  },
+  {
+    id: "bag3",
+    name: "BAG3 Myopathy (MFM6)",
+    gene: "BAG3",
+    category: "hereditary",
+    subtype: "Myofibrillar",
+    inheritance: "AD",
+    ageRange: [0, 20], agePeak: 10, ageLabel: "Childhood onset (1st–2nd decade)",
+    sexBias: "equal", sexNote: "Equal sex distribution",
+    signalPattern: ["t1_fat"], signalNote: "T1 fatty replacement; proximal > distal; ankle dorsiflexors involved; pattern overlaps with other MFMs",
+    clinicalFeatures: { ckLevel: "moderate", cardiac: "cardiomyopathy", respiratory: "early", contractures: null, dysphagia: false, skinRash: false, distribution: "proximal+distal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common",
+      "biceps_femoris_lh": "common", "semimembranosus": "common",
+      "tibialis_anterior": "common",
+      "soleus": "common",
+      "gluteus_maximus": "common",
+    },
+    distinguishing: [
+      "Childhood onset severe myofibrillar myopathy",
+      "Progressive proximal and distal weakness",
+      "Rigid spine and progressive scoliosis",
+      "Cardiomyopathy: restrictive or dilated — may be severe and early",
+      "Respiratory failure — often requires ventilatory support",
+      "Giant axonal neuropathy may coexist (peripheral nerve involvement)",
+      "Rapid progression compared to other MFMs",
+      "Z-disc streaming and granulofilamentous deposits on biopsy",
+    ],
+    refs: [],
+  },
+  {
+    id: "fukuyama",
+    name: "Fukuyama Congenital Muscular Dystrophy",
+    gene: "FKTN (Fukutin)",
+    category: "hereditary",
+    subtype: "Congenital Muscular Dystrophy",
+    inheritance: "AR",
+    ageRange: [0, 5], agePeak: 0, ageLabel: "Congenital (birth–infancy)",
+    sexBias: "equal", sexNote: "Equal sex distribution; common in Japan (founder mutation)",
+    signalPattern: ["t1_fat", "stir_edema"], signalNote: "T1 fatty replacement of thigh and lower leg muscles; STIR oedema in acute phase; brain MRI: cobblestone lissencephaly, white matter changes",
+    clinicalFeatures: { ckLevel: "high", cardiac: "cardiomyopathy", respiratory: "early", contractures: "early", dysphagia: true, skinRash: false, distribution: "proximal" },
+    muscles: {
+      "vastus_lateralis": "common", "vastus_intermedius": "common",
+      "adductor_magnus": "common",
+      "gluteus_maximus": "common", "gluteus_medius": "common",
+      "gastrocnemius_med": "common", "soleus": "common",
+    },
+    distinguishing: [
+      "Second most common CMD worldwide; most common in Japan (founder retrotransposon insertion)",
+      "Severe generalised weakness from birth with contractures",
+      "Cobblestone lissencephaly (type II) on brain MRI — KEY diagnostic feature",
+      "White matter changes and cerebellar cysts on brain MRI",
+      "Intellectual disability; seizures in ~50%",
+      "Eye abnormalities: myopia, retinal detachment",
+      "Dilated cardiomyopathy in later stages",
+      "Alpha-dystroglycanopathy (defective glycosylation of alpha-dystroglycan)",
+      "Maximum motor ability: sitting independently; rarely achieves walking",
+    ],
+    refs: [],
+  },
+];
+
+// All muscles in the system, grouped by region
+const MUSCLE_GROUPS = {
+  "Thigh – Anterior": [
+    { id: "rectus_femoris", name: "Rectus Femoris" },
+    { id: "vastus_lateralis", name: "Vastus Lateralis" },
+    { id: "vastus_medialis", name: "Vastus Medialis" },
+    { id: "vastus_intermedius", name: "Vastus Intermedius" },
+    { id: "sartorius", name: "Sartorius" },
+  ],
+  "Thigh – Medial": [
+    { id: "adductor_magnus", name: "Adductor Magnus" },
+    { id: "adductor_longus", name: "Adductor Longus" },
+    { id: "gracilis", name: "Gracilis" },
+  ],
+  "Thigh – Posterior": [
+    { id: "biceps_femoris_lh", name: "Biceps Femoris (Long Head)" },
+    { id: "biceps_femoris_sh", name: "Biceps Femoris (Short Head)" },
+    { id: "semimembranosus", name: "Semimembranosus" },
+    { id: "semitendinosus", name: "Semitendinosus" },
+  ],
+  "Lower Leg – Posterior": [
+    { id: "gastrocnemius_med", name: "Gastrocnemius (Medial)" },
+    { id: "gastrocnemius_lat", name: "Gastrocnemius (Lateral)" },
+    { id: "soleus", name: "Soleus" },
+    { id: "tibialis_posterior", name: "Tibialis Posterior" },
+  ],
+  "Lower Leg – Anterior/Lateral": [
+    { id: "tibialis_anterior", name: "Tibialis Anterior" },
+    { id: "peronei", name: "Peronei" },
+  ],
+  "Pelvis/Gluteal": [
+    { id: "gluteus_maximus", name: "Gluteus Maximus" },
+    { id: "gluteus_medius", name: "Gluteus Medius" },
+    { id: "gluteus_minimus", name: "Gluteus Minimus" },
+  ],
+  "Trunk": [
+    { id: "paraspinal", name: "Paraspinal" },
+  ],
+  "Upper Limb": [
+    { id: "biceps_brachii", name: "Biceps Brachii" },
+    { id: "triceps", name: "Triceps" },
+    { id: "forearm_flexors", name: "Forearm Flexors" },
+    { id: "forearm_extensors", name: "Forearm Extensors" },
+    { id: "subscapularis", name: "Subscapularis" },
+    { id: "latissimus_dorsi", name: "Latissimus Dorsi" },
+    { id: "serratus_anterior", name: "Serratus Anterior" },
+    { id: "trapezius", name: "Trapezius" },
+    { id: "pectoralis_major", name: "Pectoralis Major" },
+    { id: "rhomboid", name: "Rhomboid" },
+  ],
+};
+
+const REFERENCES = [
+  { num: 1, cite: "Eur J Radiol 2016;85:922-935", pmid: "27130052" },
+  { num: 2, cite: "Acta Myologica 2015;34:95-108 + updates through 2025", pmid: "27199536" },
+  { num: 3, cite: "JNNP 2017; Online September", pmid: "28889091" },
+  { num: 4, cite: "PLoS One 2018;13:e0199222", pmid: "29924868" },
+  { num: 5, cite: "J Neurol 2020;267:45-56", pmid: "31555977" },
+  { num: 6, cite: "Muscle Nerve 2014;50:1011-6", pmid: "25088345" },
+  { num: 7, cite: "Acta Radiol 2021 Feb 7", pmid: "33554607" },
+  { num: 8, cite: "Neurology 2019;93:e895-907", pmid: "31391248" },
+  { num: 9, cite: "Neuromuscul Disord 2021 Nov 19", pmid: "35031192" },
+  { num: 10, cite: "J Neurol 2023 May 2", pmid: "37129643" },
+  { num: 11, cite: "J Neurol 2023 Aug 27", pmid: "37634163" },
+  { num: 12, cite: "J Cachexia Sarcopenia Muscle 2025;16:e13815", pmid: "40275674" },
+  { num: 13, cite: "Ann Indian Acad Neurol 2025;28:182-188", pmid: "40079678" },
+];
+
+const CATEGORY_META = {
+  hereditary: { label: "Hereditary", color: "#2563eb" },
+  acquired: { label: "Acquired", color: "#d97706" },
+  neurogenic: { label: "Neurogenic", color: "#059669" },
+};
+
+const INVOLVEMENT_META = {
+  early: { label: "Early", rank: 4, color: "#dc2626" },
+  common: { label: "Common", rank: 3, color: "#ea580c" },
+  uncommon: { label: "Uncommon", rank: 2, color: "#ca8a04" },
+  hypertrophic: { label: "Hypertrophic", rank: 1, color: "#7c3aed" },
+};
+
+// ─── Scoring Algorithm ──────────────────────────────────────────────────────
+function getAgeFit(age, disease) {
+  if (age === null || !disease.ageRange) return { multiplier: 1, label: null };
+  const [lo, hi] = disease.ageRange;
+  const peak = disease.agePeak;
+  const range = hi - lo;
+
+  if (age >= lo && age <= hi) {
+    const dist = Math.abs(age - peak);
+    const maxDist = Math.max(peak - lo, hi - peak);
+    const proximity = maxDist > 0 ? 1 - (dist / maxDist) * 0.3 : 1;
+    return { multiplier: proximity, label: "typical" };
+  } else {
+    const distOutside = age < lo ? lo - age : age - hi;
+    const penalty = Math.max(0.2, 1 - (distOutside / 5) * 0.15);
+    return { multiplier: penalty, label: distOutside <= 10 ? "atypical" : "unlikely" };
+  }
+}
+
+function getSexFit(sex, disease) {
+  if (!sex || !disease.sexBias) return { multiplier: 1, label: null };
+  const bias = disease.sexBias;
+
+  if (bias === "equal") return { multiplier: 1, label: "equal" };
+
+  if (sex === "male") {
+    if (bias === "male_only") return { multiplier: 1.1, label: "typical" };
+    if (bias === "male_predominant") return { multiplier: 1.05, label: "typical" };
+    if (bias === "male_slight") return { multiplier: 1.02, label: "typical" };
+    return { multiplier: 1, label: "equal" };
+  }
+
+  if (sex === "female") {
+    if (bias === "male_only") return { multiplier: 0.15, label: "rare" };
+    if (bias === "male_predominant") return { multiplier: 0.5, label: "uncommon" };
+    if (bias === "male_slight") return { multiplier: 0.75, label: "less_common" };
+    return { multiplier: 1, label: "equal" };
+  }
+
+  return { multiplier: 1, label: null };
+}
+
+function scoreDiseases(muscleStates, regionStates, additionalFilters) {
+  // muscleStates: { muscleId: "affected" | "normal" | "not_assessed" }
+  // regionStates: { regionName: "imaged" | "not_imaged" }
+  
+  // Determine which muscles are assessed (imaged and not "not_assessed")
+  const allMuscles = Object.values(MUSCLE_GROUPS).flat();
+  const affectedMuscles = [];
+  const normalMuscles = [];
+  const notAssessedSet = new Set();
+  
+  // Build set of not-assessed muscles from region states and individual overrides
+  Object.entries(MUSCLE_GROUPS).forEach(([region, muscles]) => {
+    const regionState = regionStates[region] || "imaged";
+    muscles.forEach(m => {
+      const individual = muscleStates[m.id];
+      if (regionState === "not_imaged" && individual !== "affected" && individual !== "normal") {
+        notAssessedSet.add(m.id);
+      } else if (individual === "not_assessed") {
+        notAssessedSet.add(m.id);
+      } else if (individual === "affected") {
+        affectedMuscles.push(m.id);
+      } else {
+        // "normal" or undefined (default normal in imaged region)
+        normalMuscles.push(m.id);
+      }
+    });
+  });
+  
+  if (affectedMuscles.length === 0) return [];
+
+  return DISEASES.map((disease) => {
+    const diseaseMuscleIds = Object.keys(disease.muscles);
+    
+    // Split disease muscles into assessed and not-assessed
+    const assessedDiseaseMuscles = diseaseMuscleIds.filter(m => !notAssessedSet.has(m));
+    const notAssessedDiseaseMuscles = diseaseMuscleIds.filter(m => notAssessedSet.has(m));
+    
+    let matchCount = 0;
+    let matchWeight = 0;
+    let matchedMuscles = [];
+    let unmatchedSelected = [];
+    let normalButExpected = []; // muscles that are normal but disease predicts involvement
+
+    affectedMuscles.forEach((mId) => {
+      if (disease.muscles[mId]) {
+        matchCount++;
+        const inv = disease.muscles[mId];
+        const w = INVOLVEMENT_META[inv]?.rank || 1;
+        matchWeight += w;
+        matchedMuscles.push({ id: mId, involvement: inv });
+      } else {
+        unmatchedSelected.push(mId);
+      }
+    });
+
+    // Check for negative evidence: muscles that are normal but disease expects involvement
+    normalMuscles.forEach((mId) => {
+      if (disease.muscles[mId]) {
+        normalButExpected.push({ id: mId, involvement: disease.muscles[mId] });
+      }
+    });
+
+    if (matchCount === 0) return null;
+
+    // Precision: of affected muscles, how many does disease explain?
+    const precision = matchCount / affectedMuscles.length;
+    
+    // Recall: of disease muscles IN THE ASSESSED FIELD, how many are affected?
+    // Muscles in not-imaged regions are excluded from the denominator
+    const effectiveDiseaseCount = assessedDiseaseMuscles.length;
+    const recall = effectiveDiseaseCount > 0 ? matchCount / effectiveDiseaseCount : 0;
+    
+    const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+    let score = f1 * 0.6 + (matchWeight / (affectedMuscles.length * 4)) * 0.4;
+
+    // Negative evidence penalty: muscles imaged as normal that disease expects to be involved
+    // Stronger penalty for "early" involvement muscles being normal
+    if (normalButExpected.length > 0 && effectiveDiseaseCount > 0) {
+      let negPenalty = 1;
+      normalButExpected.forEach(nbm => {
+        const rank = INVOLVEMENT_META[nbm.involvement]?.rank || 1;
+        // early=4 → 0.92 penalty; common=3 → 0.94; uncommon=2 → 0.96; hypertrophic=1 → 0.98
+        negPenalty *= (1 - rank * 0.02);
+      });
+      score *= negPenalty;
+    }
+    
+    // Boost if disease has muscles in non-imaged regions (can't penalise what you haven't seen)
+    // This prevents under-ranking diseases with patterns extending beyond the imaging field
+    if (notAssessedDiseaseMuscles.length > 0 && effectiveDiseaseCount > 0) {
+      // Small boost proportional to how much of the pattern is outside the field
+      const unseenRatio = notAssessedDiseaseMuscles.length / diseaseMuscleIds.length;
+      score *= (1 + unseenRatio * 0.1); // up to 10% boost
+    }
+
+    // Age adjustment
+    const ageFit = getAgeFit(additionalFilters.age, disease);
+    score = score * ageFit.multiplier;
+
+    // Sex adjustment
+    const sexFit = getSexFit(additionalFilters.sex, disease);
+    score = score * sexFit.multiplier;
+
+    // Category filter
+    if (additionalFilters.category && disease.category !== additionalFilters.category) return null;
+    // Asymmetry filter
+    if (additionalFilters.asymmetric) {
+      const hasAsym = disease.distinguishing.some(d => d.toLowerCase().includes("asymmetr"));
+      if (!hasAsym) return null;
+    }
+    // Signal pattern filter
+    let signalFit = { multiplier: 1, label: null };
+    if (additionalFilters.signalPattern && disease.signalPattern) {
+      const selected = additionalFilters.signalPattern;
+      const diseasePatterns = disease.signalPattern;
+      if (diseasePatterns.includes(selected)) {
+        signalFit = { multiplier: 1.1, label: "match" };
+      } else {
+        // Partial compatibility matrix
+        const compat = {
+          "t1_fat": ["patchy_fat", "peripheral_fat", "edema_to_fat"],
+          "stir_edema": ["edema_to_fat", "mixed_edema_fat", "fascial_subcut_edema"],
+          "fascial_subcut_edema": ["stir_edema", "mixed_edema_fat"],
+          "edema_to_fat": ["stir_edema", "mixed_edema_fat", "t1_fat"],
+          "mixed_edema_fat": ["stir_edema", "edema_to_fat", "t1_fat"],
+          "peripheral_fat": ["t1_fat"],
+          "patchy_fat": ["t1_fat", "mixed_edema_fat"],
+        };
+        const compatList = compat[selected] || [];
+        const hasPartial = diseasePatterns.some(p => compatList.includes(p));
+        if (hasPartial) {
+          signalFit = { multiplier: 0.7, label: "partial" };
+        } else {
+          signalFit = { multiplier: 0.3, label: "mismatch" };
+        }
+      }
+      score = score * signalFit.multiplier;
+    }
+
+    // Clinical feature filters (boost matches, penalise mismatches)
+    const cf = disease.clinicalFeatures;
+    if (cf) {
+      // CK level matching
+      if (additionalFilters.ckLevel) {
+        const ckOrder = ["normal", "mild", "moderate", "high", "very_high"];
+        const selIdx = ckOrder.indexOf(additionalFilters.ckLevel);
+        const disIdx = ckOrder.indexOf(cf.ckLevel);
+        const ckDist = Math.abs(selIdx - disIdx);
+        if (ckDist === 0) score *= 1.1;
+        else if (ckDist === 1) score *= 0.85;
+        else if (ckDist === 2) score *= 0.6;
+        else score *= 0.4;
+      }
+      // Cardiac: if checked, boost conditions with cardiac, penalise those without
+      if (additionalFilters.cardiac) {
+        score *= cf.cardiac ? 1.15 : 0.5;
+      }
+      // Respiratory: if checked, boost conditions with respiratory involvement
+      if (additionalFilters.respiratory) {
+        score *= cf.respiratory ? 1.15 : 0.5;
+      }
+      // Contractures: if checked, boost conditions with contractures
+      if (additionalFilters.contractures) {
+        score *= cf.contractures ? 1.15 : 0.5;
+      }
+      // Dysphagia: if checked, boost conditions with dysphagia
+      if (additionalFilters.dysphagia) {
+        score *= cf.dysphagia ? 1.15 : 0.5;
+      }
+    }
+
+    return {
+      ...disease,
+      matchCount,
+      matchWeight,
+      matchedMuscles,
+      unmatchedSelected,
+      normalButExpected,
+      notAssessedDiseaseMuscles,
+      precision,
+      recall,
+      score,
+      ageFit,
+      sexFit,
+      signalFit,
+      totalDiseaseMuscles: diseaseMuscleIds.length,
+      assessedDiseaseMuscles: effectiveDiseaseCount,
+    };
+  })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+}
+
+// ─── Components ─────────────────────────────────────────────────────────────
+
+function MuscleSelector({ muscleStates, regionStates, onMuscleToggle, onRegionToggle }) {
+  const [expandedGroups, setExpandedGroups] = useState(
+    Object.fromEntries(Object.keys(MUSCLE_GROUPS).map(k => [k, true]))
+  );
+
+  const toggleGroup = (group) => {
+    setExpandedGroups(prev => ({ ...prev, [group]: !prev[group] }));
+  };
+
+  const STATE_STYLES = {
+    affected: { bg: "var(--accent-bg)", border: "1.5px solid var(--accent)", color: "var(--accent)", fontWeight: 600, label: "●" },
+    normal: { bg: "transparent", border: "1px solid var(--border)", color: "var(--text-primary)", fontWeight: 400, label: "" },
+    not_assessed: { bg: "#f0efeb80", border: "1px dashed #d8d5cd", color: "#b0ad9f", fontWeight: 400, label: "" },
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+      {Object.entries(MUSCLE_GROUPS).map(([group, muscles]) => {
+        const regionState = regionStates[group] || "imaged";
+        const affectedCount = muscles.filter(m => muscleStates[m.id] === "affected").length;
+        const isNotImaged = regionState === "not_imaged";
+
+        return (
+          <div key={group}>
+            <div style={{
+              display: "flex",
+              alignItems: "center",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: expandedGroups[group] ? "6px 6px 0 0" : "6px",
+            }}>
+              <button
+                onClick={() => toggleGroup(group)}
+                style={{
+                  flex: 1,
+                  textAlign: "left",
+                  padding: "8px 12px",
+                  background: "transparent",
+                  border: "none",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  fontSize: "12px",
+                  letterSpacing: "0.03em",
+                  textTransform: "uppercase",
+                  color: isNotImaged ? "#b0ad9f" : "var(--text-secondary)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span>{group}</span>
+                <span style={{ fontSize: "10px", opacity: 0.5, fontWeight: 400 }}>
+                  {isNotImaged ? "not imaged" : `${affectedCount}/${muscles.length}`}
+                </span>
+              </button>
+              <button
+                onClick={() => onRegionToggle(group)}
+                title={isNotImaged ? "Mark region as imaged" : "Mark region as not imaged"}
+                style={{
+                  padding: "4px 8px",
+                  marginRight: "6px",
+                  borderRadius: "3px",
+                  border: isNotImaged ? "1px dashed #d97706" : "1px solid var(--border)",
+                  background: isNotImaged ? "#d9770612" : "var(--surface-1)",
+                  color: isNotImaged ? "#d97706" : "var(--text-secondary)",
+                  fontSize: "9px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.03em",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isNotImaged ? "NOT IMAGED" : "IMAGED"}
+              </button>
+            </div>
+            {expandedGroups[group] && (
+              <div style={{
+                border: "1px solid var(--border)",
+                borderTop: "none",
+                borderRadius: "0 0 6px 6px",
+                padding: "6px",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "4px",
+                background: isNotImaged ? "#f0efeb80" : "var(--surface-1)",
+              }}>
+                {muscles.map(m => {
+                  const state = isNotImaged && muscleStates[m.id] !== "affected" && muscleStates[m.id] !== "normal"
+                    ? "not_assessed"
+                    : (muscleStates[m.id] || "normal");
+                  const styles = STATE_STYLES[state];
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => onMuscleToggle(m.id, group)}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: "4px",
+                        border: styles.border,
+                        background: styles.bg,
+                        color: styles.color,
+                        cursor: "pointer",
+                        fontSize: "12.5px",
+                        fontWeight: styles.fontWeight,
+                        transition: "all 0.12s",
+                        lineHeight: 1.3,
+                        textDecoration: state === "not_assessed" ? "none" : "none",
+                        opacity: state === "not_assessed" ? 0.5 : 1,
+                      }}
+                    >
+                      {state === "affected" && <span style={{ marginRight: "3px" }}>●</span>}
+                      {m.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{
+        padding: "6px 10px",
+        fontSize: "10px",
+        color: "var(--text-secondary)",
+        lineHeight: 1.5,
+        fontStyle: "italic",
+      }}>
+        Click muscle to cycle: <span style={{ color: "var(--accent)", fontWeight: 600 }}>● Affected</span> → Normal → <span style={{ opacity: 0.5 }}>Not assessed</span> → <span style={{ color: "var(--accent)", fontWeight: 600 }}>● Affected</span>.
+        Use region button to mark entire regions as not imaged.
+      </div>
+    </div>
+  );
+}
+
+function FilterPanel({ filters, setFilters }) {
+  return (
+    <div style={{
+      display: "flex",
+      flexWrap: "wrap",
+      gap: "8px",
+      padding: "12px",
+      background: "var(--surface-2)",
+      borderRadius: "8px",
+      border: "1px solid var(--border)",
+    }}>
+      <span style={{
+        fontSize: "11px",
+        textTransform: "uppercase",
+        letterSpacing: "0.05em",
+        fontWeight: 700,
+        color: "var(--text-secondary)",
+        alignSelf: "center",
+        marginRight: "4px",
+      }}>
+        Refine:
+      </span>
+
+      {/* Category */}
+      <select
+        value={filters.category || ""}
+        onChange={(e) => setFilters(prev => ({ ...prev, category: e.target.value || null }))}
+        style={{
+          padding: "5px 8px",
+          borderRadius: "4px",
+          border: "1px solid var(--border)",
+          background: "var(--surface-1)",
+          fontSize: "12.5px",
+          color: "var(--text-primary)",
+          cursor: "pointer",
+        }}
+      >
+        <option value="">All Categories</option>
+        <option value="hereditary">Hereditary</option>
+        <option value="acquired">Acquired</option>
+        <option value="neurogenic">Neurogenic</option>
+      </select>
+
+      {/* Age at presentation */}
+      <div style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "5px",
+        padding: "4px 8px",
+        borderRadius: "4px",
+        border: "1px solid var(--border)",
+        background: filters.age !== null ? "var(--accent-bg)" : "var(--surface-1)",
+      }}>
+        <label style={{ fontSize: "12.5px", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
+          Age:
+        </label>
+        <input
+          type="number"
+          min="0"
+          max="100"
+          value={filters.age !== null ? filters.age : ""}
+          placeholder="—"
+          onChange={(e) => {
+            const val = e.target.value;
+            setFilters(prev => ({ ...prev, age: val === "" ? null : Math.max(0, Math.min(100, parseInt(val, 10) || 0)) }));
+          }}
+          style={{
+            width: "42px",
+            padding: "2px 4px",
+            borderRadius: "3px",
+            border: "1px solid var(--border)",
+            background: "var(--surface-1)",
+            fontSize: "12.5px",
+            color: "var(--text-primary)",
+            textAlign: "center",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        />
+        <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>yrs</span>
+        {filters.age !== null && (
+          <button
+            onClick={() => setFilters(prev => ({ ...prev, age: null }))}
+            style={{
+              border: "none",
+              background: "transparent",
+              cursor: "pointer",
+              fontSize: "12px",
+              color: "var(--text-secondary)",
+              padding: "0 2px",
+              lineHeight: 1,
+            }}
+            title="Clear age"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+
+      {/* Sex */}
+      <select
+        value={filters.sex || ""}
+        onChange={(e) => setFilters(prev => ({ ...prev, sex: e.target.value || null }))}
+        style={{
+          padding: "5px 8px",
+          borderRadius: "4px",
+          border: "1px solid var(--border)",
+          background: filters.sex ? "var(--accent-bg)" : "var(--surface-1)",
+          fontSize: "12.5px",
+          color: "var(--text-primary)",
+          cursor: "pointer",
+        }}
+      >
+        <option value="">Sex: Any</option>
+        <option value="male">Male</option>
+        <option value="female">Female</option>
+      </select>
+
+      {/* Asymmetry */}
+      <label style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "5px",
+        fontSize: "12.5px",
+        cursor: "pointer",
+        color: "var(--text-primary)",
+        padding: "4px 8px",
+        borderRadius: "4px",
+        border: "1px solid var(--border)",
+        background: filters.asymmetric ? "var(--accent-bg)" : "var(--surface-1)",
+      }}>
+        <input
+          type="checkbox"
+          checked={filters.asymmetric}
+          onChange={(e) => setFilters(prev => ({ ...prev, asymmetric: e.target.checked }))}
+          style={{ accentColor: "var(--accent)" }}
+        />
+        Asymmetric
+      </label>
+
+      {/* Signal Pattern */}
+      <select
+        value={filters.signalPattern || ""}
+        onChange={(e) => setFilters(prev => ({ ...prev, signalPattern: e.target.value || null }))}
+        style={{
+          padding: "5px 8px",
+          borderRadius: "4px",
+          border: "1px solid var(--border)",
+          background: filters.signalPattern ? "var(--accent-bg)" : "var(--surface-1)",
+          fontSize: "12.5px",
+          color: "var(--text-primary)",
+          cursor: "pointer",
+        }}
+      >
+        <option value="">Signal: Any</option>
+        <option value="t1_fat">T1 fatty replacement</option>
+        <option value="stir_edema">STIR/T2 muscle oedema</option>
+        <option value="fascial_subcut_edema">Fascial & subcutaneous oedema</option>
+        <option value="edema_to_fat">Oedema progressing to fat</option>
+        <option value="mixed_edema_fat">Mixed oedema and fat replacement</option>
+        <option value="peripheral_fat">Peripheral fat, central sparing</option>
+        <option value="patchy_fat">Patchy/inhomogeneous fat</option>
+      </select>
+
+      {/* CK Level */}
+      <select
+        value={filters.ckLevel || ""}
+        onChange={(e) => setFilters(prev => ({ ...prev, ckLevel: e.target.value || null }))}
+        style={{
+          padding: "5px 8px",
+          borderRadius: "4px",
+          border: "1px solid var(--border)",
+          background: filters.ckLevel ? "var(--accent-bg)" : "var(--surface-1)",
+          fontSize: "12.5px",
+          color: "var(--text-primary)",
+          cursor: "pointer",
+        }}
+      >
+        <option value="">CK: Any</option>
+        <option value="very_high">Very high (&gt;10×)</option>
+        <option value="high">High (5–10×)</option>
+        <option value="moderate">Moderate (2–5×)</option>
+        <option value="mild">Mild (&lt;2×)</option>
+        <option value="normal">Normal</option>
+      </select>
+
+      {/* Cardiac */}
+      <label style={{
+        display: "flex", alignItems: "center", gap: "5px", fontSize: "12.5px",
+        cursor: "pointer", color: "var(--text-primary)", padding: "4px 8px",
+        borderRadius: "4px", border: "1px solid var(--border)",
+        background: filters.cardiac ? "var(--accent-bg)" : "var(--surface-1)",
+      }}>
+        <input type="checkbox" checked={filters.cardiac}
+          onChange={(e) => setFilters(prev => ({ ...prev, cardiac: e.target.checked }))}
+          style={{ accentColor: "var(--accent)" }} />
+        Cardiac
+      </label>
+
+      {/* Respiratory */}
+      <label style={{
+        display: "flex", alignItems: "center", gap: "5px", fontSize: "12.5px",
+        cursor: "pointer", color: "var(--text-primary)", padding: "4px 8px",
+        borderRadius: "4px", border: "1px solid var(--border)",
+        background: filters.respiratory ? "var(--accent-bg)" : "var(--surface-1)",
+      }}>
+        <input type="checkbox" checked={filters.respiratory}
+          onChange={(e) => setFilters(prev => ({ ...prev, respiratory: e.target.checked }))}
+          style={{ accentColor: "var(--accent)" }} />
+        Respiratory
+      </label>
+
+      {/* Contractures */}
+      <label style={{
+        display: "flex", alignItems: "center", gap: "5px", fontSize: "12.5px",
+        cursor: "pointer", color: "var(--text-primary)", padding: "4px 8px",
+        borderRadius: "4px", border: "1px solid var(--border)",
+        background: filters.contractures ? "var(--accent-bg)" : "var(--surface-1)",
+      }}>
+        <input type="checkbox" checked={filters.contractures}
+          onChange={(e) => setFilters(prev => ({ ...prev, contractures: e.target.checked }))}
+          style={{ accentColor: "var(--accent)" }} />
+        Contractures
+      </label>
+
+      {/* Dysphagia */}
+      <label style={{
+        display: "flex", alignItems: "center", gap: "5px", fontSize: "12.5px",
+        cursor: "pointer", color: "var(--text-primary)", padding: "4px 8px",
+        borderRadius: "4px", border: "1px solid var(--border)",
+        background: filters.dysphagia ? "var(--accent-bg)" : "var(--surface-1)",
+      }}>
+        <input type="checkbox" checked={filters.dysphagia}
+          onChange={(e) => setFilters(prev => ({ ...prev, dysphagia: e.target.checked }))}
+          style={{ accentColor: "var(--accent)" }} />
+        Dysphagia
+      </label>
+    </div>
+  );
+}
+
+function ResultCard({ result, rank }) {
+  const [expanded, setExpanded] = useState(false);
+  const catMeta = CATEGORY_META[result.category];
+  const pct = Math.round(result.score * 100);
+
+  return (
+    <div
+      style={{
+        border: "1px solid var(--border)",
+        borderRadius: "8px",
+        overflow: "hidden",
+        background: "var(--surface-1)",
+        transition: "box-shadow 0.15s",
+      }}
+    >
+      <button
+        onClick={() => setExpanded(!expanded)}
+        style={{
+          width: "100%",
+          textAlign: "left",
+          padding: "12px 14px",
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+        }}
+      >
+        {/* Rank */}
+        <span style={{
+          width: "28px",
+          height: "28px",
+          borderRadius: "50%",
+          background: rank <= 3 ? "var(--accent)" : "var(--surface-2)",
+          color: rank <= 3 ? "#fff" : "var(--text-secondary)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: "12px",
+          fontWeight: 700,
+          flexShrink: 0,
+        }}>
+          {rank}
+        </span>
+
+        {/* Name & Gene */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{
+            fontWeight: 600,
+            fontSize: "14px",
+            color: "var(--text-primary)",
+            lineHeight: 1.3,
+          }}>
+            {result.name}
+          </div>
+          <div style={{
+            fontSize: "12px",
+            color: "var(--text-secondary)",
+            marginTop: "1px",
+          }}>
+            {result.gene}
+            {result.inheritance && <span> · {result.inheritance}</span>}
+            {result.ageLabel && <span> · Onset: {result.ageLabel}</span>}
+          </div>
+        </div>
+
+        {/* Category badge */}
+        <span style={{
+          padding: "2px 8px",
+          borderRadius: "10px",
+          fontSize: "10px",
+          fontWeight: 600,
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+          background: catMeta.color + "18",
+          color: catMeta.color,
+          flexShrink: 0,
+        }}>
+          {catMeta.label}
+        </span>
+
+        {/* Score bar */}
+        <div style={{
+          width: "60px",
+          flexShrink: 0,
+          textAlign: "right",
+        }}>
+          <div style={{
+            fontSize: "13px",
+            fontWeight: 700,
+            color: "var(--accent)",
+            fontVariantNumeric: "tabular-nums",
+          }}>
+            {pct}%
+          </div>
+          <div style={{
+            height: "3px",
+            borderRadius: "2px",
+            background: "var(--surface-2)",
+            marginTop: "3px",
+          }}>
+            <div style={{
+              height: "100%",
+              width: `${pct}%`,
+              borderRadius: "2px",
+              background: "var(--accent)",
+              transition: "width 0.3s",
+            }} />
+          </div>
+        </div>
+
+        {/* Expand icon */}
+        <span style={{
+          fontSize: "16px",
+          color: "var(--text-secondary)",
+          transition: "transform 0.15s",
+          transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
+          flexShrink: 0,
+        }}>
+          ▾
+        </span>
+      </button>
+
+      {expanded && (
+        <div style={{
+          padding: "0 14px 14px",
+          borderTop: "1px solid var(--border)",
+          paddingTop: "12px",
+        }}>
+          {/* Match info */}
+          <div style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "8px 16px",
+            marginBottom: "10px",
+            fontSize: "12px",
+            color: "var(--text-secondary)",
+          }}>
+            <span>Matched: <strong style={{ color: "var(--text-primary)" }}>{result.matchCount}</strong> / {result.totalDiseaseMuscles} disease muscles</span>
+            <span>Coverage: <strong style={{ color: "var(--text-primary)" }}>{Math.round(result.precision * 100)}%</strong> of your selection</span>
+            {result.ageLabel && (
+              <span>Typical onset: <strong style={{ color: "var(--text-primary)" }}>{result.ageLabel}</strong></span>
+            )}
+          </div>
+
+          {/* Age fit indicator */}
+          {result.ageFit && result.ageFit.label && (
+            <div style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "4px 10px",
+              borderRadius: "4px",
+              fontSize: "12px",
+              marginBottom: "10px",
+              background: result.ageFit.label === "typical" ? "#05966918" : result.ageFit.label === "atypical" ? "#d9770618" : "#dc262618",
+              color: result.ageFit.label === "typical" ? "#059669" : result.ageFit.label === "atypical" ? "#d97706" : "#dc2626",
+              border: `1px solid ${result.ageFit.label === "typical" ? "#05966930" : result.ageFit.label === "atypical" ? "#d9770630" : "#dc262630"}`,
+              fontWeight: 500,
+            }}>
+              <span style={{ fontSize: "11px" }}>
+                {result.ageFit.label === "typical" ? "●" : result.ageFit.label === "atypical" ? "◐" : "○"}
+              </span>
+              Age {result.ageFit.label === "typical"
+                ? "is within the typical range for this condition"
+                : result.ageFit.label === "atypical"
+                  ? "is atypical but reported for this condition"
+                  : "is outside the expected range for this condition"}
+            </div>
+          )}
+
+          {/* Sex fit indicator */}
+          {result.sexFit && result.sexFit.label && result.sexFit.label !== "equal" && result.sexFit.label !== null && (
+            <div style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "4px 10px",
+              borderRadius: "4px",
+              fontSize: "12px",
+              marginBottom: "10px",
+              marginLeft: result.ageFit?.label ? "6px" : "0",
+              background: result.sexFit.label === "typical" ? "#05966918" : result.sexFit.label === "less_common" ? "#d9770618" : result.sexFit.label === "uncommon" ? "#dc262618" : "#dc262618",
+              color: result.sexFit.label === "typical" ? "#059669" : result.sexFit.label === "less_common" ? "#d97706" : "#dc2626",
+              border: `1px solid ${result.sexFit.label === "typical" ? "#05966930" : result.sexFit.label === "less_common" ? "#d9770630" : "#dc262630"}`,
+              fontWeight: 500,
+            }}>
+              <span style={{ fontSize: "11px" }}>
+                {result.sexFit.label === "typical" ? "♂●" : result.sexFit.label === "rare" ? "♀○" : "♀◐"}
+              </span>
+              {result.sexFit.label === "typical"
+                ? `Typical sex for this condition`
+                : result.sexFit.label === "rare"
+                  ? `Rare in females — ${result.sexNote}`
+                  : result.sexFit.label === "uncommon"
+                    ? `Less common in females — ${result.sexNote}`
+                    : `${result.sexNote}`}
+            </div>
+          )}
+
+          {/* Signal pattern indicator */}
+          {result.signalFit && result.signalFit.label && (
+            <div style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "4px 10px",
+              borderRadius: "4px",
+              fontSize: "12px",
+              marginBottom: "10px",
+              background: result.signalFit.label === "match" ? "#05966918" : result.signalFit.label === "partial" ? "#d9770618" : "#dc262618",
+              color: result.signalFit.label === "match" ? "#059669" : result.signalFit.label === "partial" ? "#d97706" : "#dc2626",
+              border: `1px solid ${result.signalFit.label === "match" ? "#05966930" : result.signalFit.label === "partial" ? "#d9770630" : "#dc262630"}`,
+              fontWeight: 500,
+            }}>
+              <span style={{ fontSize: "11px" }}>
+                {result.signalFit.label === "match" ? "◉" : result.signalFit.label === "partial" ? "◐" : "○"}
+              </span>
+              {result.signalFit.label === "match"
+                ? `Signal pattern matches — ${result.signalNote}`
+                : result.signalFit.label === "partial"
+                  ? `Partially compatible signal — ${result.signalNote}`
+                  : `Signal pattern mismatch — ${result.signalNote}`}
+            </div>
+          )}
+
+          {/* Clinical features summary */}
+          {result.clinicalFeatures && (
+            <div style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "4px",
+              marginBottom: "10px",
+            }}>
+              {[
+                { label: `CK: ${({very_high:">10×",high:"5–10×",moderate:"2–5×",mild:"<2×",normal:"Normal"})[result.clinicalFeatures.ckLevel] || "?"}`, show: true },
+                { label: `Cardiac: ${result.clinicalFeatures.cardiac?.replace(/_/g," ").replace(/\+/g,", ") || "—"}`, show: !!result.clinicalFeatures.cardiac },
+                { label: `Resp: ${result.clinicalFeatures.respiratory || "—"}`, show: !!result.clinicalFeatures.respiratory },
+                { label: `Contractures: ${result.clinicalFeatures.contractures?.replace(/\+/g,", ") || "—"}`, show: !!result.clinicalFeatures.contractures },
+                { label: "Dysphagia", show: result.clinicalFeatures.dysphagia },
+                { label: `Distribution: ${result.clinicalFeatures.distribution?.replace(/\+/g," + ") || "?"}`, show: true },
+              ].filter(f => f.show).map((f, i) => (
+                <span key={i} style={{
+                  padding: "2px 7px",
+                  borderRadius: "3px",
+                  fontSize: "11px",
+                  background: "var(--surface-2)",
+                  color: "var(--text-secondary)",
+                  border: "1px solid var(--border)",
+                }}>
+                  {f.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Matched muscles */}
+          <div style={{ marginBottom: "10px" }}>
+            <div style={{
+              fontSize: "11px",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+              fontWeight: 700,
+              color: "var(--text-secondary)",
+              marginBottom: "5px",
+            }}>
+              Matched Muscles
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+              {result.matchedMuscles.map(mm => {
+                const inv = INVOLVEMENT_META[mm.involvement];
+                const allMuscles = Object.values(MUSCLE_GROUPS).flat();
+                const muscleName = allMuscles.find(m => m.id === mm.id)?.name || mm.id;
+                return (
+                  <span key={mm.id} style={{
+                    padding: "3px 8px",
+                    borderRadius: "4px",
+                    fontSize: "11.5px",
+                    background: inv.color + "15",
+                    color: inv.color,
+                    border: `1px solid ${inv.color}30`,
+                    fontWeight: 500,
+                  }}>
+                    {muscleName}
+                    <span style={{ fontSize: "10px", opacity: 0.8, marginLeft: "4px" }}>
+                      ({inv.label})
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Unmatched selection */}
+          {result.unmatchedSelected.length > 0 && (
+            <div style={{ marginBottom: "10px" }}>
+              <div style={{
+                fontSize: "11px",
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                fontWeight: 700,
+                color: "var(--text-secondary)",
+                marginBottom: "5px",
+              }}>
+                Not Typical for This Condition
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                {result.unmatchedSelected.map(mId => {
+                  const allMuscles = Object.values(MUSCLE_GROUPS).flat();
+                  const muscleName = allMuscles.find(m => m.id === mId)?.name || mId;
+                  return (
+                    <span key={mId} style={{
+                      padding: "3px 8px",
+                      borderRadius: "4px",
+                      fontSize: "11.5px",
+                      background: "var(--surface-2)",
+                      color: "var(--text-secondary)",
+                      border: "1px solid var(--border)",
+                    }}>
+                      {muscleName}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Distinguishing features */}
+          {result.distinguishing.length > 0 && (
+            <div style={{ marginBottom: "10px" }}>
+              <div style={{
+                fontSize: "11px",
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                fontWeight: 700,
+                color: "var(--text-secondary)",
+                marginBottom: "5px",
+              }}>
+                Distinguishing Features
+              </div>
+              <ul style={{
+                margin: 0,
+                paddingLeft: "16px",
+                fontSize: "12.5px",
+                lineHeight: 1.6,
+                color: "var(--text-primary)",
+              }}>
+                {result.distinguishing.map((d, i) => (
+                  <li key={i}>{d}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* References */}
+          {result.refs && result.refs.length > 0 && (
+            <div>
+              <div style={{
+                fontSize: "11px",
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                fontWeight: 700,
+                color: "var(--text-secondary)",
+                marginBottom: "4px",
+              }}>
+                References
+              </div>
+              <div style={{ fontSize: "11.5px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                {result.refs.map(rNum => {
+                  const ref = REFERENCES.find(r => r.num === rNum);
+                  return ref ? (
+                    <span key={rNum} style={{ marginRight: "10px" }}>
+                      [{rNum}]{" "}
+                      <a
+                        href={`https://pubmed.ncbi.nlm.nih.gov/${ref.pmid}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "var(--accent)", textDecoration: "none" }}
+                      >
+                        {ref.cite}
+                      </a>
+                    </span>
+                  ) : null;
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InfoPanel() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{
+      border: "1px solid var(--border)",
+      borderRadius: "8px",
+      background: "var(--surface-1)",
+      overflow: "hidden",
+    }}>
+      <button
+        onClick={() => setOpen(!open)}
+        style={{
+          width: "100%",
+          padding: "10px 14px",
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          textAlign: "left",
+          fontSize: "12.5px",
+          fontWeight: 600,
+          color: "var(--text-secondary)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <span>ℹ About This Tool & References</span>
+        <span style={{
+          transform: open ? "rotate(180deg)" : "none",
+          transition: "transform 0.15s",
+        }}>▾</span>
+      </button>
+      {open && (
+        <div style={{
+          padding: "0 14px 14px",
+          borderTop: "1px solid var(--border)",
+          paddingTop: "12px",
+          fontSize: "12.5px",
+          lineHeight: 1.7,
+          color: "var(--text-secondary)",
+        }}>
+          <p style={{ margin: "0 0 8px" }}>
+            This tool generates a ranked differential diagnosis for muscle disorders based on MRI patterns of muscle involvement.
+            Data is derived from the Washington University Neuromuscular Disease Center reference resource and associated peer-reviewed literature.
+          </p>
+          <p style={{ margin: "0 0 8px", fontWeight: 600, color: "var(--text-primary)" }}>
+            This is a clinical decision support tool only. It does not replace clinical judgment, and all diagnoses should be confirmed through appropriate genetic testing, biopsy, and clinical correlation.
+          </p>
+          <p style={{ margin: "0 0 12px" }}>
+            Source: <a href="https://neuromuscular.wustl.edu/pathol/diagrams/musclemri.htm" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)" }}>neuromuscular.wustl.edu</a>
+          </p>
+          <div style={{
+            fontSize: "11px",
+            textTransform: "uppercase",
+            letterSpacing: "0.04em",
+            fontWeight: 700,
+            marginBottom: "6px",
+            color: "var(--text-secondary)",
+          }}>
+            References
+          </div>
+          <ol style={{ margin: 0, paddingLeft: "18px", fontSize: "11.5px", lineHeight: 1.8 }}>
+            {REFERENCES.map(ref => (
+              <li key={ref.num} value={ref.num}>
+                <a
+                  href={`https://pubmed.ncbi.nlm.nih.gov/${ref.pmid}/`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "var(--accent)", textDecoration: "none" }}
+                >
+                  {ref.cite}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Reference Library ──────────────────────────────────────────────────────
+
+const REFERENCE_GROUPS = [
+  { key: "dystrophinopathy", label: "Dystrophinopathies", ids: ["dmd", "becker", "female_carrier"] },
+  { key: "lgmd", label: "Limb-Girdle Muscular Dystrophies", ids: ["calpain", "dysf", "sarc", "fkrp", "ano5", "dnajb6", "tnpo3", "pomt1", "tcap", "trim32", "hnrnpdl", "gmppb", "plec", "bves", "poglut1"] },
+  { key: "edmd", label: "Emery-Dreifuss & Laminopathies", ids: ["laminac", "emerin"] },
+  { key: "mfm", label: "Myofibrillar Myopathies", ids: ["myotilin", "desmin", "zasp"] },
+  { key: "congenital", label: "Congenital Myopathies", ids: ["ryr1", "neb", "sepn1", "col6", "col12", "dnm2", "acta1_rod", "myh2"] },
+  { key: "cmd", label: "Congenital Muscular Dystrophies", ids: ["lama2", "fukuyama"] },
+  { key: "myotonic", label: "Myotonic Dystrophies", ids: ["dm1", "dm2"] },
+  { key: "fshd", label: "Facioscapulohumeral MD", ids: ["fsh"] },
+  { key: "opmd", label: "Oculopharyngeal & Oculopharyngodistal MD", ids: ["opmd", "opdm"] },
+  { key: "distal", label: "Distal Myopathies", ids: ["gne", "hmerf", "mpd2", "fam111b", "tmd"] },
+  { key: "metabolic", label: "Metabolic & Mitochondrial Myopathies", ids: ["am", "pompe_infantile", "mcardle", "pnpla2", "acadvl", "gyg1", "polg", "secisbp2", "dpm3", "casq1", "mitochondrial_myopathy"] },
+  { key: "other_hered", label: "Other Hereditary", ids: ["fhl1", "vcp", "bag3"] },
+  { key: "acquired", label: "Acquired / Inflammatory Myopathies", ids: ["polymyositis", "dermatomyositis", "antisynthetase", "ibm", "hmgcr", "srp", "imnm_seroneg", "impp", "slonm", "ama_m2", "sarcoid_myopathy", "overlap_myositis", "infective_myositis"] },
+  { key: "neurogenic", label: "Neurogenic Disorders", ids: ["sma", "smaled", "smaled2", "bsma", "cmt1a"] },
+  { key: "treatment", label: "Treatment-related Myopathies", ids: ["ici_myositis", "gvhd_myositis", "steroid_myopathy", "statin_myopathy"] },
+  { key: "other_acquired", label: "Other Acquired Myopathies", ids: ["diabetic_myonecrosis", "amyloid_myopathy", "hypothyroid_myopathy", "critical_illness_myopathy"] },
+];
+
+const CK_LABELS = { very_high: ">10× normal", high: "5–10× normal", moderate: "2–5× normal", mild: "<2× normal", normal: "Normal" };
+const SIGNAL_LABELS = { t1_fat: "T1 fatty replacement", stir_edema: "STIR/T2 oedema", fascial_subcut_edema: "Fascial/subcutaneous oedema", edema_to_fat: "Oedema → fat", mixed_edema_fat: "Mixed oedema + fat", peripheral_fat: "Peripheral fat", patchy_fat: "Patchy fat" };
+
+function ReferenceCard({ disease }) {
+  const [open, setOpen] = useState(false);
+  const catMeta = CATEGORY_META[disease.category];
+  const cf = disease.clinicalFeatures;
+  const allMuscles = Object.values(MUSCLE_GROUPS).flat();
+  const diseaseMuscleEntries = Object.entries(disease.muscles);
+
+  return (
+    <div style={{
+      border: "1px solid var(--border)",
+      borderRadius: "8px",
+      background: "var(--surface-1)",
+      overflow: "hidden",
+    }}>
+      <button onClick={() => setOpen(!open)} style={{
+        width: "100%", textAlign: "left", padding: "10px 14px",
+        border: "none", background: "transparent", cursor: "pointer",
+        display: "flex", alignItems: "center", gap: "10px",
+      }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 600, fontSize: "13.5px", color: "var(--text-primary)", lineHeight: 1.3 }}>
+            {disease.name}
+          </div>
+          <div style={{ fontSize: "11.5px", color: "var(--text-secondary)", marginTop: "1px" }}>
+            {disease.gene}
+            {disease.inheritance && <span> · {disease.inheritance}</span>}
+            {disease.ageLabel && <span> · {disease.ageLabel}</span>}
+          </div>
+        </div>
+        <span style={{
+          padding: "2px 8px", borderRadius: "10px", fontSize: "10px", fontWeight: 600,
+          textTransform: "uppercase", letterSpacing: "0.04em",
+          background: catMeta.color + "18", color: catMeta.color, flexShrink: 0,
+        }}>
+          {catMeta.label}
+        </span>
+        <span style={{
+          fontSize: "16px", color: "var(--text-secondary)",
+          transform: open ? "rotate(180deg)" : "rotate(0deg)",
+          transition: "transform 0.15s", flexShrink: 0,
+        }}>▾</span>
+      </button>
+
+      {open && (
+        <div style={{ padding: "0 14px 14px", borderTop: "1px solid var(--border)", paddingTop: "12px" }}>
+          {/* Clinical features row */}
+          {cf && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginBottom: "10px" }}>
+              <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "var(--surface-2)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                CK: {CK_LABELS[cf.ckLevel] || "?"}
+              </span>
+              {cf.cardiac && <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "#dc262612", color: "#dc2626", border: "1px solid #dc262620" }}>
+                Cardiac: {cf.cardiac.replace(/_/g, " ").replace(/\+/g, ", ")}
+              </span>}
+              {cf.respiratory && <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "#d9770612", color: "#d97706", border: "1px solid #d9770620" }}>
+                Respiratory: {cf.respiratory}
+              </span>}
+              {cf.contractures && <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "var(--surface-2)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                Contractures: {cf.contractures.replace(/\+/g, ", ")}
+              </span>}
+              {cf.dysphagia && <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "var(--surface-2)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                Dysphagia
+              </span>}
+              <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "var(--surface-2)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                Distribution: {cf.distribution?.replace(/\+/g, " + ")}
+              </span>
+              {disease.sexNote && disease.sexBias !== "equal" && <span style={{ padding: "2px 7px", borderRadius: "3px", fontSize: "11px", background: "var(--surface-2)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                {disease.sexNote}
+              </span>}
+            </div>
+          )}
+
+          {/* Signal pattern */}
+          {disease.signalNote && (
+            <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginBottom: "8px", lineHeight: 1.5 }}>
+              <strong style={{ color: "var(--text-primary)" }}>MRI Signal: </strong>
+              {disease.signalNote}
+            </div>
+          )}
+
+          {/* Muscle involvement */}
+          <div style={{ marginBottom: "8px" }}>
+            <div style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "5px" }}>
+              Muscle Involvement Pattern
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+              {diseaseMuscleEntries.map(([mId, inv]) => {
+                const invMeta = INVOLVEMENT_META[inv];
+                const muscleName = allMuscles.find(m => m.id === mId)?.name || mId;
+                return (
+                  <span key={mId} style={{
+                    padding: "2px 7px", borderRadius: "3px", fontSize: "11px",
+                    background: invMeta.color + "12", color: invMeta.color,
+                    border: `1px solid ${invMeta.color}25`, fontWeight: 500,
+                  }}>
+                    {muscleName} <span style={{ fontSize: "10px", opacity: 0.8 }}>({invMeta.label})</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Distinguishing features */}
+          {disease.distinguishing.length > 0 && (
+            <div style={{ marginBottom: "8px" }}>
+              <div style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px" }}>
+                Distinguishing Features
+              </div>
+              <ul style={{ margin: 0, paddingLeft: "16px", fontSize: "12px", lineHeight: 1.6, color: "var(--text-primary)" }}>
+                {disease.distinguishing.map((d, i) => <li key={i}>{d}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {/* References */}
+          {disease.refs && disease.refs.length > 0 && (
+            <div style={{ fontSize: "11px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+              {disease.refs.map(rNum => {
+                const ref = REFERENCES.find(r => r.num === rNum);
+                return ref ? (
+                  <span key={rNum} style={{ marginRight: "8px" }}>
+                    [{rNum}]{" "}
+                    <a href={`https://pubmed.ncbi.nlm.nih.gov/${ref.pmid}/`} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "none" }}>
+                      {ref.cite}
+                    </a>
+                  </span>
+                ) : null;
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReferenceLibrary() {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [expandedGroups, setExpandedGroups] = useState(
+    Object.fromEntries(REFERENCE_GROUPS.map(g => [g.key, true]))
+  );
+
+  const toggleGroup = (key) => {
+    setExpandedGroups(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const filteredGroups = REFERENCE_GROUPS.map(group => {
+    const diseases = group.ids
+      .map(id => DISEASES.find(d => d.id === id))
+      .filter(Boolean)
+      .filter(d => {
+        if (!searchTerm) return true;
+        const term = searchTerm.toLowerCase();
+        return d.name.toLowerCase().includes(term) ||
+          d.gene.toLowerCase().includes(term) ||
+          d.subtype?.toLowerCase().includes(term) ||
+          d.id.toLowerCase().includes(term);
+      });
+    return { ...group, diseases };
+  }).filter(g => g.diseases.length > 0);
+
+  const totalShown = filteredGroups.reduce((sum, g) => sum + g.diseases.length, 0);
+
+  return (
+    <div style={{ maxWidth: "900px", margin: "0 auto", padding: "16px 20px 40px" }}>
+      {/* Search */}
+      <div style={{ marginBottom: "16px", display: "flex", gap: "10px", alignItems: "center" }}>
+        <input
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Search conditions by name, gene, or type…"
+          style={{
+            flex: 1, padding: "8px 12px", borderRadius: "6px",
+            border: "1px solid var(--border)", background: "var(--surface-1)",
+            fontSize: "13px", color: "var(--text-primary)",
+            fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+          }}
+        />
+        <span style={{ fontSize: "12px", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+          {totalShown} conditions
+        </span>
+      </div>
+
+      {/* Groups */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        {filteredGroups.map(group => (
+          <div key={group.key}>
+            <button
+              onClick={() => toggleGroup(group.key)}
+              style={{
+                width: "100%", textAlign: "left", padding: "10px 14px",
+                background: "#1c2b22", color: "#e8e6e0",
+                border: "none", borderRadius: expandedGroups[group.key] ? "8px 8px 0 0" : "8px",
+                cursor: "pointer", fontSize: "14px", fontWeight: 700,
+                display: "flex", justifyContent: "space-between", alignItems: "center",
+                fontFamily: "'Georgia', 'Times New Roman', serif",
+              }}
+            >
+              <span>{group.label}</span>
+              <span style={{ fontSize: "12px", opacity: 0.6, fontWeight: 400,
+                fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif" }}>
+                {group.diseases.length} condition{group.diseases.length !== 1 ? "s" : ""}
+                {" "}{expandedGroups[group.key] ? "▴" : "▾"}
+              </span>
+            </button>
+            {expandedGroups[group.key] && (
+              <div style={{
+                display: "flex", flexDirection: "column", gap: "6px",
+                padding: "8px", background: "var(--surface-2)",
+                borderRadius: "0 0 8px 8px", border: "1px solid var(--border)", borderTop: "none",
+              }}>
+                {group.diseases.map(d => (
+                  <ReferenceCard key={d.id} disease={d} />
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Main App ───────────────────────────────────────────────────────────────
+
+function MuscleMRIDiagnosticAssistant() {
+  const [activeTab, setActiveTab] = useState("diagnostic");
+  const [muscleStates, setMuscleStates] = useState({}); // { muscleId: "affected"|"normal"|"not_assessed" }
+  const [regionStates, setRegionStates] = useState({}); // { regionName: "imaged"|"not_imaged" }
+  const [filters, setFilters] = useState({
+    category: null,
+    asymmetric: false,
+    signalPattern: null,
+    age: null,
+    sex: null,
+    ckLevel: null,
+    cardiac: false,
+    respiratory: false,
+    contractures: false,
+    dysphagia: false,
+  });
+
+  const toggleMuscle = useCallback((muscleId, regionName) => {
+    setMuscleStates(prev => {
+      const current = prev[muscleId] || "normal";
+      // Cycle: normal → affected → not_assessed → normal
+      const next = current === "normal" ? "affected"
+        : current === "affected" ? "not_assessed"
+        : "normal";
+      return { ...prev, [muscleId]: next };
+    });
+  }, []);
+
+  const toggleRegion = useCallback((regionName) => {
+    setRegionStates(prev => {
+      const current = prev[regionName] || "imaged";
+      return { ...prev, [regionName]: current === "imaged" ? "not_imaged" : "imaged" };
+    });
+  }, []);
+
+  const affectedCount = Object.values(muscleStates).filter(s => s === "affected").length;
+
+  const clearAll = useCallback(() => {
+    setMuscleStates({});
+    setRegionStates({});
+    setFilters({ category: null, asymmetric: false, signalPattern: null, age: null, sex: null, ckLevel: null, cardiac: false, respiratory: false, contractures: false, dysphagia: false });
+  }, []);
+
+  const results = useMemo(
+    () => scoreDiseases(muscleStates, regionStates, filters),
+    [muscleStates, regionStates, filters]
+  );
+
+  return (
+    <div style={{
+      "--accent": "#1a6b4a",
+      "--accent-bg": "#1a6b4a14",
+      "--surface-1": "#fafaf8",
+      "--surface-2": "#f0efeb",
+      "--border": "#d8d5cd",
+      "--text-primary": "#1c1c1a",
+      "--text-secondary": "#6b6860",
+      fontFamily: "'Georgia', 'Times New Roman', serif",
+      minHeight: "100vh",
+      background: "#f5f4f0",
+      color: "var(--text-primary)",
+    }}>
+      {/* Header */}
+      <div style={{
+        background: "#1c2b22",
+        color: "#e8e6e0",
+        padding: "20px 24px",
+        borderBottom: "3px solid var(--accent)",
+      }}>
+        <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
+          <h1 style={{
+            margin: 0,
+            fontSize: "20px",
+            fontWeight: 700,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.2,
+          }}>
+            Muscle MRI Diagnostic Assistant
+          </h1>
+          <p style={{
+            margin: "4px 0 0",
+            fontSize: "13px",
+            opacity: 0.7,
+            fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+            fontWeight: 400,
+          }}>
+            Differential diagnosis based on patterns of muscle involvement
+          </p>
+          {/* Tab bar */}
+          <div style={{ display: "flex", gap: "0", marginTop: "14px" }}>
+            {[
+              { key: "diagnostic", label: "Diagnostic Tool" },
+              { key: "reference", label: "Reference Library" },
+            ].map(tab => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                style={{
+                  padding: "7px 18px",
+                  border: "none",
+                  borderBottom: activeTab === tab.key ? "2px solid #e8e6e0" : "2px solid transparent",
+                  background: "transparent",
+                  color: activeTab === tab.key ? "#e8e6e0" : "#e8e6e080",
+                  fontSize: "13px",
+                  fontWeight: activeTab === tab.key ? 700 : 400,
+                  cursor: "pointer",
+                  fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+                  transition: "all 0.15s",
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {activeTab === "reference" ? (
+        <ReferenceLibrary />
+      ) : (
+      <div style={{
+        maxWidth: "1200px",
+        margin: "0 auto",
+        padding: "16px 20px 40px",
+        display: "grid",
+        gridTemplateColumns: "340px 1fr",
+        gap: "20px",
+        alignItems: "start",
+      }}>
+        {/* Left: Selection Panel */}
+        <div style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+          position: "sticky",
+          top: "16px",
+          maxHeight: "calc(100vh - 100px)",
+          overflowY: "auto",
+        }}>
+          {/* Selection header */}
+          <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}>
+            <h2 style={{
+              margin: 0,
+              fontSize: "14px",
+              fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              letterSpacing: "0.06em",
+              color: "var(--text-secondary)",
+            }}>
+              Select Affected Muscles
+            </h2>
+            {affectedCount > 0 && (
+              <button
+                onClick={clearAll}
+                style={{
+                  padding: "3px 10px",
+                  borderRadius: "4px",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-1)",
+                  fontSize: "11px",
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                }}
+              >
+                Clear All ({affectedCount})
+              </button>
+            )}
+          </div>
+
+          <MuscleSelector
+              muscleStates={muscleStates}
+              regionStates={regionStates}
+              onMuscleToggle={toggleMuscle}
+              onRegionToggle={toggleRegion}
+            />
+        </div>
+
+        {/* Right: Results */}
+        <div style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+        }}>
+          <FilterPanel filters={filters} setFilters={setFilters} />
+
+          {affectedCount === 0 ? (
+            <div style={{
+              padding: "60px 30px",
+              textAlign: "center",
+              color: "var(--text-secondary)",
+              background: "var(--surface-1)",
+              borderRadius: "8px",
+              border: "1px dashed var(--border)",
+            }}>
+              <div style={{ fontSize: "28px", marginBottom: "10px", opacity: 0.3 }}>🔬</div>
+              <div style={{
+                fontSize: "15px",
+                fontWeight: 600,
+                marginBottom: "6px",
+                color: "var(--text-primary)",
+              }}>
+                Select affected muscles to generate a differential diagnosis
+              </div>
+              <div style={{ fontSize: "13px", maxWidth: "400px", margin: "0 auto", lineHeight: 1.5 }}>
+                Choose the muscles showing abnormal signal on MRI from the panel on the left.
+                Click a muscle to mark it as affected. Use the region buttons to mark entire body regions as "not imaged" if they were not included in the scan.
+                Use the filters above to refine results by category, signal pattern, CK level, and clinical features.
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={{
+                fontSize: "13px",
+                color: "var(--text-secondary)",
+                fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+              }}>
+                <strong style={{ color: "var(--text-primary)" }}>{results.length}</strong> conditions match your selection of{" "}
+                <strong style={{ color: "var(--text-primary)" }}>{affectedCount}</strong> affected muscles
+              </div>
+              {results.map((r, i) => (
+                <ResultCard key={r.id} result={r} rank={i + 1} />
+              ))}
+              {results.length === 0 && (
+                <div style={{
+                  padding: "40px",
+                  textAlign: "center",
+                  color: "var(--text-secondary)",
+                  background: "var(--surface-1)",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border)",
+                }}>
+                  No conditions match the current selection and filters. Try adjusting your muscle selection or removing filters.
+                </div>
+              )}
+            </>
+          )}
+
+          <InfoPanel />
+
+          {/* Disclaimer */}
+          <div style={{
+            padding: "12px 14px",
+            background: "#fef3c7",
+            border: "1px solid #f59e0b40",
+            borderRadius: "6px",
+            fontSize: "11.5px",
+            lineHeight: 1.6,
+            color: "#92400e",
+            fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+          }}>
+            <strong>Clinical Decision Support Only.</strong> This tool provides pattern-based differential diagnoses to assist clinical reasoning.
+            It does not constitute medical advice. All results should be interpreted in the clinical context and confirmed through appropriate
+            investigations including genetic testing, muscle biopsy, and specialist assessment. No patient data is processed or stored by this application.
+          </div>
+        </div>
+      </div>
+      )}
+    </div>
+  );
+}
+
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(MuscleMRIDiagnosticAssistant));
+</script>
+</body>
+</html>
